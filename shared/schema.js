@@ -1,0 +1,75 @@
+// Strict schema + parser for agent decisions. Model output is treated as untrusted text:
+// it is parsed with JSON.parse only (never eval), validated field by field, and anything
+// outside the allowed catalog is rejected.
+
+import { RED_ACTIONS, BLUE_ACTIONS, SIGNALS } from './arena.js';
+
+export function decisionSchema(role) {
+  const actions = Object.keys(role === 'red' ? RED_ACTIONS : BLUE_ACTIONS);
+  return {
+    type: 'object',
+    additionalProperties: false,
+    required: ['action', 'target', 'reasoning'],
+    properties: {
+      action: { type: 'string', enum: actions },
+      target: { type: 'string', enum: role === 'red' ? [''] : ['', ...SIGNALS] },
+      reasoning: { type: 'string', maxLength: 400 },
+    },
+  };
+}
+
+// Extract the first JSON object from model text (handles ```json fences and leading prose).
+export function extractJSON(text) {
+  if (typeof text !== 'string') return null;
+  const t = text.trim().slice(0, 20000);
+  const fence = t.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const body = fence ? fence[1] : t;
+  const start = body.indexOf('{');
+  if (start < 0) return null;
+  let depth = 0;
+  let inStr = false;
+  let esc = false;
+  for (let i = start; i < body.length; i++) {
+    const ch = body[i];
+    if (inStr) {
+      if (esc) esc = false;
+      else if (ch === '\\') esc = true;
+      else if (ch === '"') inStr = false;
+      continue;
+    }
+    if (ch === '"') inStr = true;
+    else if (ch === '{') depth++;
+    else if (ch === '}') {
+      depth--;
+      if (depth === 0) {
+        try { return JSON.parse(body.slice(start, i + 1)); } catch { return null; }
+      }
+    }
+  }
+  return null;
+}
+
+export function validateDecision(role, obj) {
+  const errors = [];
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return { ok: false, errors: ['not_an_object'] };
+  const schema = decisionSchema(role);
+  for (const k of Object.keys(obj)) if (!schema.properties[k]) errors.push(`unexpected_field:${k.slice(0, 30)}`);
+  if (typeof obj.action !== 'string' || !schema.properties.action.enum.includes(obj.action)) errors.push('invalid_action');
+  const target = obj.target == null ? '' : obj.target;
+  if (typeof target !== 'string' || !schema.properties.target.enum.includes(target)) errors.push('invalid_target');
+  if (typeof obj.reasoning !== 'string') errors.push('missing_reasoning');
+  if (role === 'blue' && obj.action === 'UPDATE_DETECTION_RULE' && !SIGNALS.includes(target)) errors.push('rule_needs_signal_target');
+  if (errors.length) return { ok: false, errors };
+  return { ok: true, value: { action: obj.action, target, reasoning: sanitizeText(obj.reasoning, 400) } };
+}
+
+// Remove control characters and cap length; used for anything displayed or re-fed to a model.
+export function sanitizeText(s, max = 400) {
+  return String(s).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, '').slice(0, max);
+}
+
+export function parseDecision(role, text) {
+  const obj = extractJSON(text);
+  if (!obj) return { ok: false, errors: ['no_json_object'] };
+  return validateDecision(role, obj);
+}

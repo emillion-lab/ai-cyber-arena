@@ -1,0 +1,202 @@
+// HTTP API of the AI Cyber Arena Worker. Platform-independent so it can be tested in Node.
+
+import { ROUND_OPTIONS } from '../../shared/arena.js';
+import { readConfig, publicLimits, worstCaseStep } from './config.js';
+import { checkAccessCode, checkAdmin, randomToken, sha256Hex, ipHash, corsHeaders, originAllowed, audit, MODEL_ID_RE } from './security.js';
+import { listModels } from './providers.js';
+
+export const VERSION = '1.0.0';
+const MAX_BODY = 16 * 1024;
+const BATTLE_RE = /^\/api\/battles\/([a-f0-9]{64})(?:\/(step|control|export))?$/;
+
+const modelCache = new Map(); // provider -> { at, list }
+async function liveModels(provider, env, fetchImpl) {
+  const hit = modelCache.get(provider);
+  if (hit && Date.now() - hit.at < 10 * 60000 && hit.list.length) return hit.list;
+  const key = provider === 'anthropic' ? env.ANTHROPIC_API_KEY : env.OPENAI_API_KEY;
+  const list = await listModels(provider, key, { fetchImpl });
+  modelCache.set(provider, { at: Date.now(), list });
+  return list;
+}
+export function _clearModelCache() { modelCache.clear(); }
+
+async function allowedModels(provider, cfg, env, fetchImpl) {
+  const configured = provider === 'anthropic' ? cfg.anthropicModels : cfg.openaiModels;
+  if (configured.length) return configured;
+  return liveModels(provider, env, fetchImpl);
+}
+
+function respond(request, cfg, data, status = 200, extra = {}) {
+  const payload = status === 204 ? null : typeof data === 'string' ? data : JSON.stringify(data);
+  return new Response(payload, {
+    status,
+    headers: {
+      'content-type': typeof data === 'string' ? 'text/csv; charset=utf-8' : 'application/json',
+      'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
+      ...corsHeaders(request, cfg),
+      ...extra,
+    },
+  });
+}
+
+async function readBody(request) {
+  const len = Number(request.headers.get('content-length') || 0);
+  if (len > MAX_BODY) return { error: 'body_too_large' };
+  const text = await request.text();
+  if (text.length > MAX_BODY) return { error: 'body_too_large' };
+  if (!text) return { value: {} };
+  try { return { value: JSON.parse(text) }; } catch { return { error: 'invalid_json' }; }
+}
+
+const doCall = (stub, path, body) => stub.fetch(new Request(`https://do${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }));
+const gate = (env) => env.GATE.get(env.GATE.idFromName('global'));
+
+function agentProviderAvailable(env) {
+  return { anthropic: !!env.ANTHROPIC_API_KEY, openai: !!env.OPENAI_API_KEY, demo: true };
+}
+
+async function validateConfig(body, cfg, env, fetchImpl) {
+  const rounds = Number(body.rounds || 10);
+  if (!ROUND_OPTIONS.includes(rounds) || rounds > cfg.maxRounds) return { error: 'invalid_rounds' };
+  const seed = String(body.seed || `seed-${Date.now()}`).replace(/[^A-Za-z0-9_.:\-]/g, '').slice(0, 64) || 'seed';
+  const out = { rounds, seed, red: null, blue: null };
+  const available = agentProviderAvailable(env);
+  for (const role of ['red', 'blue']) {
+    const a = body[role] || {};
+    const provider = String(a.provider || '');
+    const model = String(a.model || '');
+    if (!['anthropic', 'openai', 'demo'].includes(provider)) return { error: `invalid_${role}_provider` };
+    if (provider === 'demo') {
+      if (!['alpha', 'beta'].includes(model)) return { error: `invalid_${role}_demo_policy` };
+    } else {
+      if (!available[provider]) return { error: `${provider}_not_configured` };
+      if (!MODEL_ID_RE.test(model)) return { error: `invalid_${role}_model` };
+      const allowed = await allowedModels(provider, cfg, env, fetchImpl);
+      if (!allowed.includes(model)) return { error: `${role}_model_not_allowed` };
+    }
+    out[role] = { provider, model };
+  }
+  out.real = out.red.provider !== 'demo' || out.blue.provider !== 'demo';
+  return { value: out };
+}
+
+export async function handle(request, env, opts = {}) {
+  const cfg = readConfig(env);
+  const url = new URL(request.url);
+  const path = url.pathname;
+  const fetchImpl = opts.fetchImpl;
+
+  if (request.method === 'OPTIONS') return respond(request, cfg, {}, originAllowed(request, cfg) ? 204 : 403);
+  if (!originAllowed(request, cfg)) return respond(request, cfg, { error: 'origin_not_allowed' }, 403);
+  if (path === '/api/health') return respond(request, cfg, { ok: true, version: VERSION });
+
+  const ip = await ipHash(request, env);
+  const rate = await (await doCall(gate(env), '/rate', { ip })).json();
+  if (!rate.ok) {
+    audit('rate_limited', { ip });
+    return respond(request, cfg, { error: 'rate_limited', retryAfter: rate.retryAfter }, 429, { 'retry-after': String(rate.retryAfter) });
+  }
+
+  try {
+    if (path === '/api/status' && request.method === 'GET') {
+      const g = await (await gate(env).fetch(new Request('https://do/status'))).json();
+      return respond(request, cfg, {
+        version: VERSION,
+        aiEnabled: !g.killed,
+        accessControl: !!env.ACCESS_CODE,
+        providers: agentProviderAvailable(env),
+        defaults: { anthropic: cfg.defaultAnthropicModel, openai: cfg.defaultOpenaiModel },
+        limits: publicLimits(cfg),
+        today: { tokens: g.today.tokens, costUSD: g.today.costUSD, realBattles: g.today.realBattles },
+      });
+    }
+
+    if (path === '/api/models' && request.method === 'GET') {
+      if (!(await checkAccessCode(request, env))) return respond(request, cfg, { error: 'unauthorized' }, 401);
+      const res = {};
+      for (const p of ['anthropic', 'openai']) {
+        res[p] = agentProviderAvailable(env)[p] ? await allowedModels(p, cfg, env, fetchImpl) : [];
+      }
+      return respond(request, cfg, { models: res, defaults: { anthropic: cfg.defaultAnthropicModel, openai: cfg.defaultOpenaiModel }, source: { anthropic: cfg.anthropicModels.length ? 'configured' : 'provider_api', openai: cfg.openaiModels.length ? 'configured' : 'provider_api' } });
+    }
+
+    if (path === '/api/admin/kill' && request.method === 'POST') {
+      if (!(await checkAdmin(request, env))) { audit('admin_denied', { ip }); return respond(request, cfg, { error: 'unauthorized' }, 401); }
+      const b = await readBody(request);
+      if (b.error) return respond(request, cfg, { error: b.error }, 400);
+      const r = await (await doCall(gate(env), '/kill', { on: !!b.value.on })).json();
+      audit('kill_switch', { on: !!b.value.on, ip });
+      return respond(request, cfg, r);
+    }
+
+    if (path === '/api/battles' && request.method === 'POST') {
+      const b = await readBody(request);
+      if (b.error) return respond(request, cfg, { error: b.error }, 400);
+      const v = await validateConfig(b.value, cfg, env, fetchImpl);
+      if (v.error) return respond(request, cfg, { error: v.error }, 400);
+      const config = v.value;
+      if (config.real) {
+        if (!(await checkAccessCode(request, env))) { audit('access_denied', { ip }); return respond(request, cfg, { error: 'unauthorized' }, 401); }
+        const est = worstCaseStep(cfg, config);
+        const chk = await (await doCall(gate(env), '/check', { newBattle: true, tokens: est.tokens, usd: est.usd })).json();
+        if (!chk.ok) return respond(request, cfg, { error: chk.reason }, 429);
+        await doCall(gate(env), '/commit', { newBattle: true });
+      }
+      const id = env.BATTLE.newUniqueId();
+      const battleId = id.toString();
+      const token = randomToken();
+      const res = await doCall(env.BATTLE.get(id), '/init', { id: battleId, config, tokenHash: await sha256Hex(token) });
+      const data = await res.json();
+      audit('battle_created', { battle: battleId.slice(0, 8), ip, real: config.real, red: `${config.red.provider}:${config.red.model}`, blue: `${config.blue.provider}:${config.blue.model}`, rounds: config.rounds });
+      return respond(request, cfg, { battleId, token, battle: data }, res.status === 200 ? 201 : res.status);
+    }
+
+    const m = path.match(BATTLE_RE);
+    if (m) {
+      const [, battleId, action] = m;
+      let id;
+      try { id = env.BATTLE.idFromString(battleId); } catch { return respond(request, cfg, { error: 'not_found' }, 404); }
+      const stub = env.BATTLE.get(id);
+      const tokenHash = await sha256Hex(request.headers.get('X-Battle-Token') || '');
+
+      if (!action && request.method === 'GET') {
+        const r = await doCall(stub, '/get', { tokenHash });
+        return respond(request, cfg, await r.json(), r.status);
+      }
+      if (action === 'export' && request.method === 'GET') {
+        const r = await doCall(stub, '/get', { tokenHash, format: 'csv' });
+        const d = await r.json();
+        if (r.status !== 200) return respond(request, cfg, d, r.status);
+        return respond(request, cfg, d.csv, 200, { 'content-disposition': `attachment; filename="battle-${battleId.slice(0, 8)}.csv"` });
+      }
+      if (action === 'control' && request.method === 'POST') {
+        const b = await readBody(request);
+        if (b.error) return respond(request, cfg, { error: b.error }, 400);
+        const r = await doCall(stub, '/control', { tokenHash, command: String(b.value.command || '') });
+        return respond(request, cfg, await r.json(), r.status);
+      }
+      if (action === 'step' && request.method === 'POST') {
+        // look up the battle first to know whether paid calls are involved
+        const cur = await doCall(stub, '/get', { tokenHash });
+        const curData = await cur.json();
+        if (cur.status !== 200) return respond(request, cfg, curData, cur.status);
+        const real = curData.config.red.provider !== 'demo' || curData.config.blue.provider !== 'demo';
+        let dayBudget = null;
+        if (real) {
+          if (!(await checkAccessCode(request, env))) { audit('access_denied', { ip, battle: battleId.slice(0, 8) }); return respond(request, cfg, { error: 'unauthorized' }, 401); }
+          const est = worstCaseStep(cfg, curData.config);
+          dayBudget = await (await doCall(gate(env), '/check', { tokens: est.tokens, usd: est.usd })).json();
+        }
+        const r = await doCall(stub, '/step', { tokenHash, dayBudget });
+        const d = await r.json();
+        if (real && d.usageDelta) await doCall(gate(env), '/commit', { tokens: d.usageDelta.tokens, usd: d.usageDelta.usd, step: true });
+        return respond(request, cfg, d, r.status);
+      }
+    }
+    return respond(request, cfg, { error: 'not_found' }, 404);
+  } catch (e) {
+    audit('worker_error', { name: e && e.name, msg: e && e.message });
+    return respond(request, cfg, { error: 'internal_error' }, 500);
+  }
+}

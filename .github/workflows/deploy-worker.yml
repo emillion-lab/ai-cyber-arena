@@ -1,0 +1,28 @@
+name: deploy-worker
+
+# Manual only. Needs repository secrets CLOUDFLARE_API_TOKEN (Workers Scripts: Edit)
+# and CLOUDFLARE_ACCOUNT_ID. Provider API keys are NOT stored in GitHub: add them
+# as Worker secrets in the Cloudflare dashboard (see docs/deployment.md).
+
+on:
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm test
+      - name: Install Worker dependencies
+        working-directory: worker
+        run: npm install --no-audit --no-fund
+      - name: Deploy to Cloudflare Workers
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: worker
+          command: deploy

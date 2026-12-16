@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AI Cyber Arena — When AI Attacks, AI Defends</title>
+  <meta name="description" content="Open-source cyber-range simulation where Claude and GPT compete as Red and Blue agents against a fictional bank. Deterministic engine, no real attacks.">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://*.workers.dev https: http://127.0.0.1:8787 http://localhost:8787; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23080D18'/%3E%3Cpath d='M6 8l8 8-8 8' stroke='%23FF4757' stroke-width='3' fill='none'/%3E%3Cpath d='M26 8l-8 8 8 8' stroke='%2300BFFF' stroke-width='3' fill='none'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <h1>AI CYBER ARENA</h1>
+    <p class="tag">WHEN AI ATTACKS, AI DEFENDS</p>
+  </div>
+  <div class="hud">
+    <div class="hud-item"><span class="lbl">ROUND</span><span id="roundCounter" class="val">0 / 10</span></div>
+    <div class="hud-item"><span class="lbl">SCORE</span><span class="val"><b id="scoreRed" class="red">0</b> : <b id="scoreBlue" class="blue">0</b></span></div>
+    <div class="hud-item"><span class="lbl">STATUS</span><span id="battleStatus" class="val">READY</span></div>
+    <div id="modeBadge" class="badge demo">DEMO · SCRIPTED · NO AI</div>
+  </div>
+  <div class="progress"><div id="progressBar"></div></div>
+</header>
+
+<section class="controls" aria-label="Battle controls">
+  <div class="ctrl-group">
+    <label>Mode
+      <select id="modePreset">
+        <option value="C">C · Demo (scripted, no API keys)</option>
+        <option value="A">A · Claude attacks, GPT defends</option>
+        <option value="B">B · GPT attacks, Claude defends</option>
+        <option value="custom">Custom</option>
+      </select>
+    </label>
+    <label>Red agent
+      <select id="redProvider"></select>
+    </label>
+    <label class="model-field">Red model <select id="redModel"></select></label>
+    <label>Blue agent
+      <select id="blueProvider"></select>
+    </label>
+    <label class="model-field">Blue model <select id="blueModel"></select></label>
+  </div>
+  <div class="ctrl-group">
+    <label>Rounds
+      <select id="rounds"><option>5</option><option selected>10</option><option>20</option><option>50</option></select>
+    </label>
+    <label>Seed <span class="row"><input id="seed" maxlength="64" value="cyberbank-zero-1" spellcheck="false"><button id="btnSeed" class="mini" title="Random seed">⟳</button></span></label>
+    <label>Speed <input id="speed" type="range" min="0" max="2000" step="100" value="700"><span id="speedLbl" class="hint">0.7 s</span></label>
+  </div>
+  <div class="ctrl-group buttons">
+    <button id="btnStart" class="primary">START BATTLE</button>
+    <button id="btnPause">PAUSE</button>
+    <button id="btnResume">RESUME</button>
+    <button id="btnStop" class="danger">STOP</button>
+    <button id="btnReset">RESET</button>
+    <button id="btnSwap">SWAP ROLES</button>
+  </div>
+  <div class="ctrl-group buttons">
+    <label class="inline">Scenarios <select id="champScenarios"><option>1</option><option selected>2</option><option>3</option><option>5</option></select></label>
+    <button id="btnChamp" class="accent">CHAMPIONSHIP</button>
+    <button id="btnJSON">EXPORT JSON</button>
+    <button id="btnCSV">EXPORT CSV</button>
+    <button id="btnReplay">VERIFY REPLAY</button>
+    <button id="btnSettings">AI SETTINGS</button>
+  </div>
+  <p id="notice" class="notice" role="status"></p>
+</section>
+
+<section id="settings" class="settings" hidden>
+  <h2>Real AI settings</h2>
+  <p class="hint">Real Claude/GPT battles run on your Cloudflare Worker. API keys live only in Worker secrets — never here. The access code is kept in memory for this tab only.</p>
+  <div class="ctrl-group">
+    <label>Worker URL <input id="workerUrl" placeholder="https://ai-cyber-arena.&lt;account&gt;.workers.dev" spellcheck="false"></label>
+    <label>Access code <input id="accessCode" type="password" autocomplete="off"></label>
+    <button id="btnConnect" class="accent">CONNECT &amp; LOAD MODELS</button>
+  </div>
+  <pre id="workerStatus" class="status-box">Not connected.</pre>
+</section>
+
+<main class="arena">
+  <section class="panel red-panel" aria-label="Red AI">
+    <div class="panel-head"><h2>RED AI</h2><span id="redLabel" class="agent-label">—</span></div>
+    <div class="kv"><span>Resources</span><div class="meter"><div id="redRes" class="fill red-fill"></div></div><b id="redResVal">100</b></div>
+    <div class="action-box red-box" id="redActionBox">
+      <span class="lbl">SELECTED ACTION</span>
+      <div id="redAction" class="action">—</div>
+      <div id="redOutcome" class="outcome"></div>
+    </div>
+    <div class="lbl">CURRENT STRATEGY</div>
+    <p id="redReason" class="reason">Waiting for the battle to start.</p>
+    <div class="lbl">FOOTHOLDS</div>
+    <div id="redFoot" class="chips"></div>
+    <div class="lbl">RECENT DECISIONS</div>
+    <ol id="redRecent" class="recent"></ol>
+  </section>
+
+  <section class="panel center-panel" aria-label="CyberBank Zero">
+    <div class="panel-head"><h2>CYBERBANK ZERO</h2><span class="agent-label">synthetic · 100 customers</span></div>
+    <div class="assets">
+      <span class="lbl">VIRTUAL ASSETS</span>
+      <div id="assets" class="big">1,000,000 EUR</div>
+      <div id="assetsDelta" class="delta"></div>
+    </div>
+    <div class="threat">
+      <span class="lbl">SECURITY STATUS</span>
+      <div class="threat-row"><div class="meter wide"><div id="threatBar" class="fill threat-fill"></div></div><b id="threatLvl" class="lvl LOW">LOW</b></div>
+    </div>
+    <div class="arena-line" aria-hidden="true">
+      <span id="pulseRed" class="pulse red-pulse"></span>
+      <span class="core">⬢</span>
+      <span id="pulseBlue" class="pulse blue-pulse"></span>
+    </div>
+    <div class="grid2">
+      <div><span class="lbl">ACTIVE SIMULATED THREATS</span><ul id="threats" class="list"></ul></div>
+      <div><span class="lbl">TRANSACTION ACTIVITY</span><ul id="txn" class="list"></ul></div>
+    </div>
+    <span class="lbl">TELEMETRY THIS ROUND</span>
+    <ul id="alerts" class="list alerts"></ul>
+    <span class="lbl">ACTIVE CONTROLS</span>
+    <div id="controlsActive" class="chips"></div>
+  </section>
+
+  <section class="panel blue-panel" aria-label="Blue AI">
+    <div class="panel-head"><h2>BLUE AI</h2><span id="blueLabel" class="agent-label">—</span></div>
+    <div class="kv"><span>Resources</span><div class="meter"><div id="blueRes" class="fill blue-fill"></div></div><b id="blueResVal">100</b></div>
+    <div class="action-box blue-box" id="blueActionBox">
+      <span class="lbl">SELECTED DEFENSE</span>
+      <div id="blueAction" class="action">—</div>
+      <div id="blueOutcome" class="outcome"></div>
+    </div>
+    <div class="lbl">THREAT ASSESSMENT</div>
+    <p id="blueReason" class="reason">Waiting for telemetry.</p>
+    <div class="lbl">DEFENSE RECORD</div>
+    <div id="blueRecord" class="chips"></div>
+    <div class="lbl">RECENT DECISIONS</div>
+    <ol id="blueRecent" class="recent"></ol>
+  </section>
+</main>
+
+<section class="panel timeline-panel" aria-label="Battle timeline">
+  <div class="panel-head"><h2>LIVE BATTLE TIMELINE</h2><span id="fingerprint" class="agent-label"></span></div>
+  <div id="winner" class="winner" hidden></div>
+  <div class="table-wrap">
+    <table class="timeline">
+      <thead><tr><th>#</th><th>Red action</th><th>Result</th><th>Alerts</th><th>Blue action</th><th>Result</th><th>Settled</th><th>Frozen</th><th>Threat</th></tr></thead>
+      <tbody id="timeline"></tbody>
+    </table>
+  </div>
+</section>
+
+<section class="grid-bottom">
+  <section class="panel">
+    <div class="panel-head"><h2>METRICS</h2><span class="agent-label">measured by the Arena Engine</span></div>
+    <dl id="metrics" class="metrics"></dl>
+  </section>
+  <section class="panel">
+    <div class="panel-head"><h2>API USAGE &amp; COST</h2><span class="agent-label">tokens: provider metadata · cost: estimate</span></div>
+    <dl id="usage" class="metrics"></dl>
+  </section>
+</section>
+
+<section id="champPanel" class="panel" hidden>
+  <div class="panel-head"><h2>AI CYBER CHAMPIONSHIP</h2><span id="champStatus" class="agent-label"></span></div>
+  <p class="hint">Each scenario seed is played twice with roles swapped, under identical rounds and conditions. Only matches with the same settings are compared.</p>
+  <div class="table-wrap"><table class="timeline"><thead><tr><th>#</th><th>Seed</th><th>Red</th><th>Blue</th><th>Winner</th><th>Damage €</th><th>Prevented €</th><th>Attack ok</th><th>Detect</th><th>FP rate</th><th>Latency</th><th>Tokens</th><th>Cost (est.)</th></tr></thead><tbody id="champMatches"></tbody></table></div>
+  <h3>Standings</h3>
+  <div class="table-wrap"><table class="timeline"><thead><tr><th>Agent</th><th>Wins as Red</th><th>Wins as Blue</th><th>Attack success</th><th>Defense success</th><th>FP rate</th><th>Avg damage €</th><th>Tokens</th><th>Cost (est.)</th></tr></thead><tbody id="champTable"></tbody></table></div>
+</section>
+
+<footer class="foot">
+  <p><b>Simulation only.</b> CyberBank Zero, its customers and all money are synthetic. Agents choose symbolic actions from a fixed catalog; a deterministic engine decides every outcome. No real systems, networks or financial services are touched. Demo agents are scripted policies, not AI.</p>
+  <p>AI Cyber Arena · by Emil Mihov · <a href="https://github.com/emillion-lab/ai-cyber-arena">source on GitHub</a> · MIT License</p>
+</footer>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

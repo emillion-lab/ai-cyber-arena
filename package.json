@@ -1,0 +1,14 @@
+{
+  "name": "ai-cyber-arena",
+  "version": "1.0.0",
+  "description": "AI Cyber Arena — When AI Attacks, AI Defends. Deterministic cyber-range simulation where Claude and GPT compete as Red and Blue agents.",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "author": "Emil Mihov",
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "serve": "python3 -m http.server 8080"
+  },
+  "engines": { "node": ">=20" }
+}

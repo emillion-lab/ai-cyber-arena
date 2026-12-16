@@ -1,0 +1,43 @@
+{
+  // AI Cyber Arena — Cloudflare Worker
+  // Secrets (never in this file):  wrangler secret put ANTHROPIC_API_KEY | OPENAI_API_KEY | ACCESS_CODE | ADMIN_TOKEN | AUDIT_SALT
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "ai-cyber-arena",
+  "main": "src/index.js",
+  "compatibility_date": "2026-06-01",
+  "observability": { "enabled": true },
+  "durable_objects": {
+    "bindings": [
+      { "name": "BATTLE", "class_name": "BattleDO" },
+      { "name": "GATE", "class_name": "GateDO" }
+    ]
+  },
+  // SQLite-backed Durable Objects are available on the Workers Free plan.
+  // No Workers KV is used, so the account's daily KV write/list quota is untouched.
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["BattleDO", "GateDO"] }
+  ],
+  "vars": {
+    "ALLOWED_ORIGINS": "https://emillion-lab.github.io,http://localhost:8080,http://127.0.0.1:8080",
+    "AI_DISABLED": "false",
+    "MAX_ROUNDS": "50",
+    "MAX_TOKENS_PER_REQUEST": "1500",
+    "MAX_TOKENS_PER_BATTLE": "300000",
+    "MAX_TOKENS_PER_DAY": "2000000",
+    "MAX_COST_PER_BATTLE_USD": "2",
+    "MAX_COST_PER_DAY_USD": "10",
+    "MAX_BATTLE_MINUTES": "45",
+    "MAX_REAL_BATTLES_PER_DAY": "40",
+    "RATE_LIMIT_PER_MINUTE": "60",
+    "REQUEST_TIMEOUT_MS": "45000",
+    // Optional allow-lists. Empty = models are read live from each provider's /v1/models.
+    "ANTHROPIC_MODELS": "",
+    "OPENAI_MODELS": "",
+    "DEFAULT_ANTHROPIC_MODEL": "",
+    "DEFAULT_OPENAI_MODEL": "",
+    // Prices per million tokens in USD, copied by YOU from the providers' official pricing pages.
+    // Example shape: {"model-id":{"input_per_mtok_usd":0,"output_per_mtok_usd":0}}
+    // Models without an entry show cost as "unknown"; token limits still apply.
+    "PRICING_JSON": "{}"
+  }
+}

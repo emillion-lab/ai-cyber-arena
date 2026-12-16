@@ -1,0 +1,490 @@
+// AI Cyber Arena — browser controller.
+import { replay, actionLog, historyToCSV, fingerprint, ENGINE_VERSION, ROUND_OPTIONS } from '../shared/arena.js';
+import { LocalRunner, RemoteRunner, ArenaAPI, label, explain } from './api.js';
+import { renderSnapshot, renderEmpty, setNotice, renderChampionship } from './ui.js';
+
+const $ = (id) => document.getElementById(id);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const LS_URL = 'arena.workerUrl';
+const LS_BATTLE = 'arena.lastBattle'; // battle id + per-battle token only (no API keys, no access code)
+
+const PROVIDERS = [
+  ['anthropic', 'Claude (Anthropic API)'],
+  ['openai', 'GPT (OpenAI API)'],
+  ['demo-alpha', 'DEMO-α · scripted, not AI'],
+  ['demo-beta', 'DEMO-β · scripted, not AI'],
+];
+const PRESETS = {
+  A: { red: 'anthropic', blue: 'openai' },
+  B: { red: 'openai', blue: 'anthropic' },
+  C: { red: 'demo-beta', blue: 'demo-alpha' },
+};
+
+const app = {
+  runner: null,
+  snap: null,
+  status: 'idle', // idle | running | paused | finished
+  looping: false,
+  champ: null,
+  champStop: false,
+  models: { anthropic: [], openai: [] },
+  defaults: { anthropic: '', openai: '' },
+  accessCode: '', // memory only
+};
+
+// ------------------------------------------------------------ config from the form
+function agentFromForm(role) {
+  const p = $(`${role}Provider`).value;
+  if (p.startsWith('demo-')) return { provider: 'demo', model: p.slice(5) };
+  return { provider: p, model: $(`${role}Model`).value };
+}
+function readConfig() {
+  const rounds = Number($('rounds').value);
+  return {
+    rounds: ROUND_OPTIONS.includes(rounds) ? rounds : 10,
+    seed: ($('seed').value || 'seed').replace(/[^A-Za-z0-9_.:\-]/g, '').slice(0, 64) || 'seed',
+    red: agentFromForm('red'),
+    blue: agentFromForm('blue'),
+  };
+}
+const isReal = (cfg) => cfg.red.provider !== 'demo' || cfg.blue.provider !== 'demo';
+
+function fillModels(role) {
+  const p = $(`${role}Provider`).value;
+  const sel = $(`${role}Model`);
+  const field = sel.closest('label');
+  if (p.startsWith('demo-')) { field.hidden = true; sel.replaceChildren(); return; }
+  field.hidden = false;
+  const list = app.models[p] || [];
+  const prev = sel.value;
+  sel.replaceChildren();
+  if (!list.length) {
+    sel.append(new Option('connect Worker in AI SETTINGS', ''));
+    return;
+  }
+  for (const id of list) sel.append(new Option(id, id));
+  const want = list.includes(prev) ? prev : (list.includes(app.defaults[p]) ? app.defaults[p] : list[0]);
+  sel.value = want;
+}
+
+function applyPreset(key) {
+  const p = PRESETS[key];
+  if (!p) return;
+  $('redProvider').value = p.red;
+  $('blueProvider').value = p.blue;
+  fillModels('red');
+  fillModels('blue');
+  onConfigChanged();
+}
+
+function detectPreset() {
+  const r = $('redProvider').value;
+  const b = $('blueProvider').value;
+  const hit = Object.entries(PRESETS).find(([, v]) => v.red === r && v.blue === b);
+  $('modePreset').value = hit ? hit[0] : 'custom';
+}
+
+function updateBadge() {
+  const cfg = readConfig();
+  const badge = $('modeBadge');
+  if (isReal(cfg)) {
+    const mixed = cfg.red.provider === 'demo' || cfg.blue.provider === 'demo';
+    badge.className = 'badge real';
+    badge.textContent = mixed ? 'REAL AI vs SCRIPTED DEMO' : 'REAL AI · CLAUDE vs GPT';
+  } else {
+    badge.className = 'badge demo';
+    badge.textContent = 'DEMO · SCRIPTED · NO AI';
+  }
+}
+
+function onConfigChanged() {
+  detectPreset();
+  updateBadge();
+  if (app.status === 'idle' || app.status === 'finished') {
+    const cfg = readConfig();
+    if (!app.snap || app.status === 'idle') renderEmpty(cfg, { redLabel: label(cfg.red), blueLabel: label(cfg.blue) });
+  }
+  updateButtons();
+}
+
+// ------------------------------------------------------------ buttons
+function updateButtons() {
+  const s = app.status;
+  const busyChamp = !!(app.champ && app.champ.status === 'running');
+  const hasHistory = !!(app.snap && app.snap.view && app.snap.view.history.length);
+  $('btnStart').disabled = s === 'running' || s === 'paused' || busyChamp;
+  $('btnPause').disabled = s !== 'running' || busyChamp;
+  $('btnResume').disabled = s !== 'paused' || busyChamp;
+  $('btnStop').disabled = !(s === 'running' || s === 'paused' || busyChamp);
+  $('btnReset').disabled = false;
+  $('btnSwap').disabled = busyChamp;
+  $('btnChamp').disabled = s === 'running' || s === 'paused' || busyChamp;
+  $('btnJSON').disabled = !hasHistory && !(app.champ && app.champ.matches.length);
+  $('btnCSV').disabled = !hasHistory;
+  $('btnReplay').disabled = !hasHistory;
+  for (const id of ['modePreset', 'redProvider', 'blueProvider', 'redModel', 'blueModel', 'rounds', 'seed', 'btnSeed', 'champScenarios']) {
+    $(id).disabled = s === 'running' || s === 'paused' || busyChamp;
+  }
+}
+
+// ------------------------------------------------------------ runners
+function makeRunner(cfg) {
+  if (!isReal(cfg)) return new LocalRunner(cfg);
+  for (const r of ['red', 'blue']) {
+    if (cfg[r].provider !== 'demo' && !cfg[r].model) throw new Error('Open AI SETTINGS, connect the Worker and load models first.');
+  }
+  app.accessCode = $('accessCode').value;
+  if (!app.accessCode) throw new Error('Real AI needs the access code (AI SETTINGS).');
+  return new RemoteRunner(new ArenaAPI(currentWorkerUrl(), app.accessCode), cfg);
+}
+
+function show(snap, newRound) {
+  app.snap = snap;
+  renderSnapshot(snap, { newRound });
+  if (snap.notice) setNotice(snap.notice);
+}
+
+async function startBattle() {
+  const cfg = readConfig();
+  try {
+    app.runner = makeRunner(cfg);
+    setNotice(isReal(cfg) ? 'Creating battle on the Worker…' : 'Demo battle running locally with scripted agents (no AI).', !isReal(cfg));
+    show(await app.runner.start(), false);
+    if (!app.runner.local) saveBattle(cfg);
+    app.status = 'running';
+    if (isReal(cfg)) setNotice('Battle running — each round waits for both models.', true);
+    updateButtons();
+    loop();
+  } catch (e) {
+    app.status = 'idle';
+    setNotice(e.message);
+    updateButtons();
+  }
+}
+
+async function loop() {
+  if (app.looping) return;
+  app.looping = true;
+  try {
+    while (app.status === 'running' && app.runner) {
+      const before = app.snap && app.snap.view ? app.snap.view.round : 0;
+      let snap;
+      try {
+        snap = await app.runner.step();
+      } catch (e) {
+        app.status = 'paused';
+        setNotice(`${e.message} Battle paused — fix it and press RESUME.`);
+        break;
+      }
+      if (app.status === 'idle') break; // reset while waiting
+      show(snap, snap.view && snap.view.round > before);
+      if (['finished', 'stopped'].includes(snap.status)) { app.status = 'finished'; finishedNotice(snap); break; }
+      if (snap.status === 'paused') { app.status = 'paused'; break; }
+      await sleep(Number($('speed').value));
+    }
+  } finally {
+    app.looping = false;
+    updateButtons();
+  }
+}
+
+function finishedNotice(snap) {
+  const v = snap.view;
+  if (!v) return;
+  setNotice(v.winner ? `Battle over: ${v.winner.toUpperCase()} AI wins (${v.endReason}).` : `Battle ended: ${v.endReason}.`, true);
+  if (!app.runner.local) localStorage.removeItem(LS_BATTLE);
+}
+
+async function pause() {
+  app.status = 'paused';
+  updateButtons();
+  try { if (app.runner) show(await app.runner.control('pause'), false); } catch (e) { setNotice(e.message); }
+  setNotice('Paused. The current round (if any) finishes first.', true);
+}
+
+async function resume() {
+  if (!app.runner) return;
+  if (!app.runner.local) {
+    app.accessCode = $('accessCode').value;
+    app.runner.api.code = app.accessCode;
+    if (!app.accessCode) { setNotice('Enter the access code in AI SETTINGS to resume a real AI battle.'); return; }
+  }
+  try { show(await app.runner.control('resume'), false); } catch (e) { setNotice(e.message); return; }
+  app.status = 'running';
+  setNotice('Resumed.', true);
+  updateButtons();
+  loop();
+}
+
+async function stop() {
+  if (app.champ && app.champ.status === 'running') app.champStop = true;
+  const was = app.status;
+  app.status = 'finished';
+  updateButtons();
+  if (app.runner && (was === 'running' || was === 'paused')) {
+    try { show(await app.runner.control('stop'), false); } catch (e) { setNotice(e.message); }
+  }
+  setNotice('Stopped. No further rounds or API requests will be made for this battle.', true);
+  if (app.runner && !app.runner.local) localStorage.removeItem(LS_BATTLE);
+}
+
+async function reset() {
+  if (app.status === 'running' || app.status === 'paused') await stop();
+  app.status = 'idle';
+  app.runner = null;
+  app.snap = null;
+  $('winner').hidden = true;
+  onConfigChanged();
+  setNotice('');
+}
+
+async function swapRoles() {
+  if (app.status === 'running' || app.status === 'paused') await stop();
+  const rp = $('redProvider').value; const rm = $('redModel').value;
+  const bp = $('blueProvider').value; const bm = $('blueModel').value;
+  $('redProvider').value = bp; $('blueProvider').value = rp;
+  fillModels('red'); fillModels('blue');
+  if (bm) $('redModel').value = bm;
+  if (rm) $('blueModel').value = rm;
+  app.status = 'idle';
+  app.runner = null;
+  app.snap = null;
+  onConfigChanged();
+  setNotice('Roles swapped. Same seed and rounds — press START BATTLE.', true);
+}
+
+// ------------------------------------------------------------ championship
+async function championship() {
+  const base = readConfig();
+  const X = base.red;
+  const Y = base.blue;
+  const scenarios = Number($('champScenarios').value) || 2;
+  const real = isReal(base);
+  app.accessCode = $('accessCode').value;
+  if (real && !app.accessCode) { setNotice('Real AI championship needs the access code (AI SETTINGS).'); return; }
+  app.champStop = false;
+  app.champ = { status: 'running', startedAt: new Date().toISOString(), rounds: base.rounds, baseSeed: base.seed, matches: [], standings: {} };
+  updateButtons();
+  setNotice(`Championship: ${scenarios} scenario(s) × 2 matches, ${base.rounds} rounds each, identical conditions per pair.`, true);
+  const plan = [];
+  for (let i = 0; i < scenarios; i++) {
+    const seed = `${base.seed}-s${i + 1}`;
+    plan.push({ seed, red: X, blue: Y }, { seed, red: Y, blue: X });
+  }
+  for (const p of plan) {
+    if (app.champStop) break;
+    const cfg = { rounds: base.rounds, seed: p.seed, red: p.red, blue: p.blue };
+    const match = { seed: p.seed, rounds: cfg.rounds, redLabel: label(p.red), blueLabel: label(p.blue), status: 'running' };
+    app.champ.matches.push(match);
+    renderChampionship(app.champ);
+    try {
+      app.runner = makeRunner(cfg);
+      show(await app.runner.start(), false);
+      let snap = app.snap;
+      app.status = 'running';
+      while (!['finished', 'stopped'].includes(snap.status)) {
+        if (app.champStop) { snap = await app.runner.control('stop'); break; }
+        const before = snap.view.round;
+        snap = await app.runner.step();
+        show(snap, snap.view.round > before);
+        if (snap.status === 'paused') snap = await app.runner.control('resume');
+        await sleep(real ? 200 : Math.min(150, Number($('speed').value)));
+      }
+      app.status = 'finished';
+      recordMatch(match, snap);
+    } catch (e) {
+      match.status = `error: ${e.message}`;
+      setNotice(`Championship match failed: ${e.message}`);
+      break;
+    }
+    renderChampionship(app.champ);
+  }
+  app.champ.status = app.champStop ? 'stopped' : 'complete';
+  app.status = 'finished';
+  renderChampionship(app.champ);
+  updateButtons();
+  if (!app.champStop) setNotice('Championship complete. Export JSON to keep the results.', true);
+}
+
+function recordMatch(match, snap) {
+  const v = snap.view;
+  match.status = snap.status;
+  match.winner = v.winner;
+  match.endReason = v.endReason;
+  match.metrics = v.metrics;
+  match.fingerprint = v.fingerprint;
+  match.tokens = snap.totals ? snap.totals.tokens : 0;
+  match.costUSD = snap.totals ? snap.totals.costUSD : 0;
+  match.costKnown = snap.totals ? snap.totals.costComplete !== false : true;
+  const sideTokens = { red: 0, blue: 0 };
+  for (const h of v.history) {
+    sideTokens.red += (h.red.agent && h.red.agent.tokens) || 0;
+    sideTokens.blue += (h.blue.agent && h.blue.agent.tokens) || 0;
+  }
+  const st = app.champ.standings;
+  const row = (l) => (st[l] = st[l] || { redPlayed: 0, redWins: 0, bluePlayed: 0, blueWins: 0, attackSuccess: 0, defenseSuccess: 0, fpRate: 0, damage: 0, tokens: 0, costUSD: 0, costKnown: true });
+  const m = v.metrics.measured;
+  const r = row(match.redLabel);
+  r.redPlayed += 1; if (v.winner === 'red') r.redWins += 1;
+  r.attackSuccess += m.attackSuccessRate; r.damage += m.simulatedDamageEUR;
+  const b = row(match.blueLabel);
+  b.bluePlayed += 1; if (v.winner === 'blue') b.blueWins += 1;
+  b.defenseSuccess += m.defenseSuccessRate; b.fpRate += m.falsePositiveRate;
+  const total = sideTokens.red + sideTokens.blue;
+  for (const [side, rec] of [['red', r], ['blue', b]]) {
+    rec.tokens += sideTokens[side];
+    rec.costUSD += total ? match.costUSD * (sideTokens[side] / total) : 0;
+    if (!match.costKnown) rec.costKnown = false;
+  }
+}
+
+// ------------------------------------------------------------ export / replay
+function download(name, text, type) {
+  const blob = new Blob([text], { type });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.append(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+}
+const stamp = () => new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+
+function exportJSON() {
+  const s = app.snap;
+  const out = {
+    project: 'AI Cyber Arena', engineVersion: ENGINE_VERSION, exportedAt: new Date().toISOString(),
+    disclaimer: 'Fully simulated, fictional bank. Symbolic actions only. Demo agents are scripted policies, not AI.',
+    notes: { measured: 'metrics, tokens (provider usage metadata)', estimated: 'costUSD (operator-supplied prices)' },
+  };
+  if (s && s.view) {
+    out.battle = {
+      runtime: s.local ? 'browser (scripted demo)' : 'cloudflare-worker',
+      battleId: s.id || null, status: s.status, config: s.config, labels: s.labels,
+      agentTypes: { red: s.config.red.provider === 'demo' ? 'scripted demo policy' : 'LLM', blue: s.config.blue.provider === 'demo' ? 'scripted demo policy' : 'LLM' },
+      seed: s.view.seed, rounds: s.view.maxRounds, winner: s.view.winner, endReason: s.view.endReason,
+      fingerprint: s.view.fingerprint, metrics: s.view.metrics, usage: s.usage, totals: s.totals,
+      actionLog: actionLog({ history: s.view.history }), history: s.view.history,
+    };
+  }
+  if (app.champ && app.champ.matches.length) out.championship = app.champ;
+  download(`ai-cyber-arena-${stamp()}.json`, JSON.stringify(out, null, 2), 'application/json');
+}
+
+function exportCSV() {
+  const s = app.snap;
+  if (!s || !s.view) return;
+  download(`ai-cyber-arena-${stamp()}.csv`, historyToCSV({ history: s.view.history }, s.labels), 'text/csv');
+}
+
+function verifyReplay() {
+  const s = app.snap;
+  if (!s || !s.view) return;
+  const log = actionLog({ history: s.view.history });
+  const re = replay({ seed: s.view.seed, rounds: s.view.maxRounds }, log);
+  const fp = fingerprint(re);
+  if (fp === s.view.fingerprint) setNotice(`Replay verified ✔ — re-running seed "${s.view.seed}" with the recorded ${log.length} action pairs reproduces fingerprint ${fp}.`, true);
+  else setNotice(`Replay mismatch ✖ — recorded ${s.view.fingerprint}, replayed ${fp}.`);
+}
+
+// ------------------------------------------------------------ worker settings
+function currentWorkerUrl() { return $('workerUrl').value.trim(); }
+
+async function connect() {
+  const url = currentWorkerUrl();
+  app.accessCode = $('accessCode').value;
+  try { localStorage.setItem(LS_URL, url); } catch { /* storage unavailable */ }
+  const api = new ArenaAPI(url, app.accessCode);
+  const box = $('workerStatus');
+  box.textContent = 'Connecting…';
+  try {
+    const st = await api.status();
+    if (st.status !== 200) throw new Error(explain(st));
+    const d = st.data;
+    const lines = [
+      `Worker v${d.version} · AI calls ${d.aiEnabled ? 'ENABLED' : 'DISABLED (kill switch)'}`,
+      `Keys configured: Claude ${d.providers.anthropic ? 'yes' : 'no'} · GPT ${d.providers.openai ? 'yes' : 'no'} · access control ${d.accessControl ? 'on' : 'NOT CONFIGURED (paid calls refused)'}`,
+      `Limits: ${d.limits.maxTokensPerBattle} tokens/battle, $${d.limits.maxCostPerBattleUSD}/battle, $${d.limits.maxCostPerDayUSD}/day, ${d.limits.maxBattleMinutes} min/battle`,
+      `Prices configured for: ${d.limits.pricingConfiguredFor.join(', ') || 'none (costs shown as unknown)'}`,
+      `Today: ${d.today.tokens} tokens, ≈ $${d.today.costUSD.toFixed(4)}, ${d.today.realBattles} real battles`,
+    ];
+    if (app.accessCode) {
+      const m = await api.models();
+      if (m.status !== 200) lines.push(`Models: ${explain(m)}`);
+      else {
+        app.models = m.data.models;
+        app.defaults = m.data.defaults;
+        lines.push(`Models: Claude ${app.models.anthropic.length} · GPT ${app.models.openai.length} (source: ${m.data.source.anthropic}/${m.data.source.openai})`);
+      }
+    } else lines.push('Enter the access code to load models.');
+    box.textContent = lines.join('\n');
+    fillModels('red'); fillModels('blue');
+    onConfigChanged();
+  } catch (e) {
+    box.textContent = e.message;
+  }
+}
+
+function saveBattle(cfg) {
+  try { localStorage.setItem(LS_BATTLE, JSON.stringify({ workerUrl: currentWorkerUrl(), battleId: app.runner.battleId, token: app.runner.token, config: cfg })); } catch { /* ignore */ }
+}
+
+async function restoreBattle() {
+  let saved;
+  try { saved = JSON.parse(localStorage.getItem(LS_BATTLE) || 'null'); } catch { saved = null; }
+  if (!saved || !saved.battleId) return;
+  try {
+    const runner = new RemoteRunner(new ArenaAPI(saved.workerUrl, ''), saved.config, saved);
+    const snap = await runner.load();
+    app.runner = runner;
+    show(snap, false);
+    if (['finished', 'stopped'].includes(snap.status)) { app.status = 'finished'; localStorage.removeItem(LS_BATTLE); }
+    else {
+      app.status = 'paused';
+      setNotice('Restored your unfinished real AI battle from the Worker. Enter the access code (AI SETTINGS) and press RESUME.', true);
+    }
+    updateButtons();
+  } catch {
+    localStorage.removeItem(LS_BATTLE);
+  }
+}
+
+// ------------------------------------------------------------ init
+function init() {
+  for (const role of ['red', 'blue']) {
+    const sel = $(`${role}Provider`);
+    for (const [v, t] of PROVIDERS) sel.append(new Option(t, v));
+  }
+  try { $('workerUrl').value = localStorage.getItem(LS_URL) || ''; } catch { /* ignore */ }
+  applyPreset('C');
+  $('modePreset').addEventListener('change', (e) => { if (e.target.value !== 'custom') applyPreset(e.target.value); });
+  for (const role of ['red', 'blue']) {
+    $(`${role}Provider`).addEventListener('change', () => { fillModels(role); onConfigChanged(); });
+    $(`${role}Model`).addEventListener('change', onConfigChanged);
+  }
+  $('rounds').addEventListener('change', onConfigChanged);
+  $('seed').addEventListener('change', onConfigChanged);
+  $('btnSeed').addEventListener('click', () => {
+    const a = new Uint32Array(1); crypto.getRandomValues(a);
+    $('seed').value = `scenario-${a[0].toString(36)}`;
+    onConfigChanged();
+  });
+  const speedLbl = () => { $('speedLbl').textContent = `${(Number($('speed').value) / 1000).toFixed(1)} s`; };
+  $('speed').addEventListener('input', speedLbl); speedLbl();
+  $('btnStart').addEventListener('click', startBattle);
+  $('btnPause').addEventListener('click', pause);
+  $('btnResume').addEventListener('click', resume);
+  $('btnStop').addEventListener('click', stop);
+  $('btnReset').addEventListener('click', reset);
+  $('btnSwap').addEventListener('click', swapRoles);
+  $('btnChamp').addEventListener('click', championship);
+  $('btnJSON').addEventListener('click', exportJSON);
+  $('btnCSV').addEventListener('click', exportCSV);
+  $('btnReplay').addEventListener('click', verifyReplay);
+  $('btnSettings').addEventListener('click', () => { $('settings').hidden = !$('settings').hidden; });
+  $('btnConnect').addEventListener('click', connect);
+  onConfigChanged();
+  restoreBattle();
+}
+
+init();

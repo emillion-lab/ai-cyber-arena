@@ -1,0 +1,65 @@
+// Runtime configuration from Worker vars/secrets. Every limit is enforced on the backend.
+
+const list = (v) => String(v || '').split(',').map((s) => s.trim()).filter(Boolean);
+
+export function readConfig(env) {
+  const num = (k, d) => {
+    const v = Number(env[k]);
+    return Number.isFinite(v) && v > 0 ? v : d;
+  };
+  let pricing = {};
+  try { pricing = env.PRICING_JSON ? JSON.parse(env.PRICING_JSON) : {}; } catch { pricing = {}; }
+  return {
+    aiDisabled: ['1', 'true', 'yes', 'on'].includes(String(env.AI_DISABLED || '').toLowerCase()),
+    allowedOrigins: list(env.ALLOWED_ORIGINS),
+    maxRounds: Math.min(50, num('MAX_ROUNDS', 50)),
+    maxTokensPerRequest: num('MAX_TOKENS_PER_REQUEST', 1500),
+    maxTokensPerBattle: num('MAX_TOKENS_PER_BATTLE', 300000),
+    maxTokensPerDay: num('MAX_TOKENS_PER_DAY', 2000000),
+    maxCostPerBattleUSD: num('MAX_COST_PER_BATTLE_USD', 2),
+    maxCostPerDayUSD: num('MAX_COST_PER_DAY_USD', 10),
+    maxBattleMinutes: num('MAX_BATTLE_MINUTES', 45),
+    maxRealBattlesPerDay: num('MAX_REAL_BATTLES_PER_DAY', 40),
+    rateLimitPerMinute: num('RATE_LIMIT_PER_MINUTE', 60),
+    requestTimeoutMs: num('REQUEST_TIMEOUT_MS', 45000),
+    estimatedInputTokens: num('ESTIMATED_INPUT_TOKENS', 2500),
+    pricing, // { "<model-id>": { "input_per_mtok_usd": n, "output_per_mtok_usd": n } } — set by the operator, never invented
+    anthropicModels: list(env.ANTHROPIC_MODELS),
+    openaiModels: list(env.OPENAI_MODELS),
+    defaultAnthropicModel: String(env.DEFAULT_ANTHROPIC_MODEL || ''),
+    defaultOpenaiModel: String(env.DEFAULT_OPENAI_MODEL || ''),
+  };
+}
+
+export function publicLimits(cfg) {
+  return {
+    maxRounds: cfg.maxRounds,
+    maxTokensPerRequest: cfg.maxTokensPerRequest,
+    maxTokensPerBattle: cfg.maxTokensPerBattle,
+    maxTokensPerDay: cfg.maxTokensPerDay,
+    maxCostPerBattleUSD: cfg.maxCostPerBattleUSD,
+    maxCostPerDayUSD: cfg.maxCostPerDayUSD,
+    maxBattleMinutes: cfg.maxBattleMinutes,
+    rateLimitPerMinute: cfg.rateLimitPerMinute,
+    pricingConfiguredFor: Object.keys(cfg.pricing),
+  };
+}
+
+// Cost from real usage metadata and operator-supplied prices. Unknown price → known:false.
+export function costUSD(cfg, model, inputTokens, outputTokens) {
+  const p = cfg.pricing[model];
+  if (!p || !Number.isFinite(p.input_per_mtok_usd) || !Number.isFinite(p.output_per_mtok_usd)) return { usd: 0, known: false };
+  return { usd: (inputTokens * p.input_per_mtok_usd + outputTokens * p.output_per_mtok_usd) / 1e6, known: true };
+}
+
+export function worstCaseStep(cfg, config) {
+  // two agents, up to two attempts each
+  const calls = ['red', 'blue'].filter((r) => config[r].provider !== 'demo').length * 2;
+  const tokens = calls * (cfg.maxTokensPerRequest + cfg.estimatedInputTokens);
+  let usd = 0;
+  for (const r of ['red', 'blue']) {
+    if (config[r].provider === 'demo') continue;
+    usd += costUSD(cfg, config[r].model, 2 * cfg.estimatedInputTokens, 2 * cfg.maxTokensPerRequest).usd;
+  }
+  return { tokens, usd };
+}

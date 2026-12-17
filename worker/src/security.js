@@ -16,15 +16,33 @@ export async function safeEqual(provided, expected) {
   return diff === 0;
 }
 
-// Paid AI access requires ACCESS_CODE to be configured AND to match. Not configured = closed.
+// Compare SHA-256(provided) with a published hex digest, in constant time.
+export async function hashEqual(provided, expectedHex) {
+  if (typeof provided !== 'string' || !provided || !/^[a-f0-9]{64}$/.test(String(expectedHex || ''))) return false;
+  const a = await sha256Hex(provided);
+  let diff = 0;
+  for (let i = 0; i < 64; i++) diff |= a.charCodeAt(i) ^ expectedHex.charCodeAt(i);
+  return diff === 0;
+}
+
+// A secret can be configured either as a Worker secret (plain value) or as a public
+// SHA-256 digest var (*_SHA256). A digest of a long random code is safe to publish and
+// lets the code be set up without passing it through any log or workflow input.
+// Not configured at all = closed.
+async function checkSecret(provided, plain, digest) {
+  if (plain) return safeEqual(provided, plain);
+  if (digest) return hashEqual(provided, digest);
+  return false;
+}
+export const accessConfigured = (env) => !!(env.ACCESS_CODE || env.ACCESS_CODE_SHA256);
+
+// Paid AI access requires an access code to be configured AND to match.
 export async function checkAccessCode(request, env) {
-  if (!env.ACCESS_CODE) return false;
-  return safeEqual(request.headers.get('X-Arena-Code') || '', env.ACCESS_CODE);
+  return checkSecret(request.headers.get('X-Arena-Code') || '', env.ACCESS_CODE, env.ACCESS_CODE_SHA256);
 }
 
 export async function checkAdmin(request, env) {
-  if (!env.ADMIN_TOKEN) return false;
-  return safeEqual(request.headers.get('X-Admin-Token') || '', env.ADMIN_TOKEN);
+  return checkSecret(request.headers.get('X-Admin-Token') || '', env.ADMIN_TOKEN, env.ADMIN_TOKEN_SHA256);
 }
 
 export function randomToken(bytes = 32) {

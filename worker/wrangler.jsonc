@@ -20,6 +20,10 @@
   "vars": {
     "ALLOWED_ORIGINS": "https://emillion-lab.github.io,http://localhost:8080,http://127.0.0.1:8080",
     "AI_DISABLED": "false",
+    // SHA-256 of the access code and of the admin token (the codes themselves are never in the repo).
+    // A Worker secret ACCESS_CODE / ADMIN_TOKEN, if set, takes precedence over these digests.
+    "ACCESS_CODE_SHA256": "29323196986bfcce6866bd695a3442cb3634ff68596cba6009cd946a9d6b1439",
+    "ADMIN_TOKEN_SHA256": "1e4fceb68278097cfc56ff3ee246d0d35a8efa0b26ce9fb7cfa10fff3ab0c0a9",
     "MAX_ROUNDS": "50",
     "MAX_TOKENS_PER_REQUEST": "1500",
     "MAX_TOKENS_PER_BATTLE": "300000",

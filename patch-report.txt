@@ -1,7 +1,5 @@
-== apply-patch Thu Dec 17 18:11:55 UTC 2026 ==
---- patches/05a-free-no-code-worker.patch ---
-applied
---- patches/05b-free-no-code-frontend.patch ---
+== apply-patch Thu Dec 17 19:09:21 UTC 2026 ==
+--- patches/06-probe-models.patch ---
 applied
 # pass 50
 # fail 0

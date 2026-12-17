@@ -1,20 +1,22 @@
-== apply-patch Thu Dec 17 18:06:22 UTC 2026 ==
---- patches/04-cache-bust.patch ---
+== apply-patch Thu Dec 17 18:11:55 UTC 2026 ==
+--- patches/05a-free-no-code-worker.patch ---
 applied
-# pass 48
+--- patches/05b-free-no-code-frontend.patch ---
+applied
+# pass 50
 # fail 0
 --- wrangler dry-run exit 0 ---
-env.MAX_COST_PER_DAY_USD ("10")                                                Environment Variable      
-env.MAX_BATTLE_MINUTES ("45")                                                  Environment Variable      
-env.MAX_REAL_BATTLES_PER_DAY ("40")                                            Environment Variable      
-env.RATE_LIMIT_PER_MINUTE ("60")                                               Environment Variable      
-env.REQUEST_TIMEOUT_MS ("45000")                                               Environment Variable      
-env.ANTHROPIC_MODELS ("")                                                      Environment Variable      
-env.OPENAI_MODELS ("")                                                         Environment Variable      
-env.WORKERS_AI_MODELS ("@cf/openai/gpt-oss-120b,@cf/meta/llam...")             Environment Variable      
-env.DEFAULT_ANTHROPIC_MODEL ("")                                               Environment Variable      
-env.DEFAULT_OPENAI_MODEL ("")                                                  Environment Variable      
-env.PRICING_JSON ("{}")                                                        Environment Variable      
+env.MAX_BATTLE_MINUTES ("45")                                                    Environment Variable      
+env.MAX_REAL_BATTLES_PER_DAY ("40")                                              Environment Variable      
+env.MAX_FREE_AI_ROUNDS_PER_DAY ("150")                                           Environment Variable      
+env.RATE_LIMIT_PER_MINUTE ("60")                                                 Environment Variable      
+env.REQUEST_TIMEOUT_MS ("45000")                                                 Environment Variable      
+env.ANTHROPIC_MODELS ("")                                                        Environment Variable      
+env.OPENAI_MODELS ("")                                                           Environment Variable      
+env.WORKERS_AI_MODELS ("@cf/openai/gpt-oss-120b,@cf/meta/llam...")               Environment Variable      
+env.DEFAULT_ANTHROPIC_MODEL ("")                                                 Environment Variable      
+env.DEFAULT_OPENAI_MODEL ("")                                                    Environment Variable      
+env.PRICING_JSON ("{}")                                                          Environment Variable      
 
 --dry-run: exiting now.
 

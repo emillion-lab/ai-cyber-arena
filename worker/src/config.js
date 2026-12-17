@@ -20,6 +20,7 @@ export function readConfig(env) {
     maxCostPerDayUSD: num('MAX_COST_PER_DAY_USD', 10),
     maxBattleMinutes: num('MAX_BATTLE_MINUTES', 45),
     maxRealBattlesPerDay: num('MAX_REAL_BATTLES_PER_DAY', 40),
+    maxFreeAiRoundsPerDay: num('MAX_FREE_AI_ROUNDS_PER_DAY', 150),
     rateLimitPerMinute: num('RATE_LIMIT_PER_MINUTE', 60),
     requestTimeoutMs: num('REQUEST_TIMEOUT_MS', 45000),
     estimatedInputTokens: num('ESTIMATED_INPUT_TOKENS', 2500),
@@ -41,6 +42,7 @@ export function publicLimits(cfg) {
     maxCostPerBattleUSD: cfg.maxCostPerBattleUSD,
     maxCostPerDayUSD: cfg.maxCostPerDayUSD,
     maxBattleMinutes: cfg.maxBattleMinutes,
+    maxFreeAiRoundsPerDay: cfg.maxFreeAiRoundsPerDay,
     rateLimitPerMinute: cfg.rateLimitPerMinute,
     pricingConfiguredFor: Object.keys(cfg.pricing),
   };
@@ -67,3 +69,9 @@ export function worstCaseStep(cfg, config) {
   }
   return { tokens, usd };
 }
+
+// Paid = calls a provider that bills per token (Anthropic, OpenAI). Workers AI open models run
+// inside Cloudflare's free daily allocation and need no access code; they have a daily round cap.
+export const PAID_PROVIDERS = ['anthropic', 'openai'];
+export const usesPaid = (config) => PAID_PROVIDERS.includes(config.red.provider) || PAID_PROVIDERS.includes(config.blue.provider);
+export const usesFreeAI = (config) => config.red.provider === 'workers-ai' || config.blue.provider === 'workers-ai';

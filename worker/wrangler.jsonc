@@ -34,6 +34,8 @@
     "MAX_COST_PER_DAY_USD": "10",
     "MAX_BATTLE_MINUTES": "45",
     "MAX_REAL_BATTLES_PER_DAY": "40",
+    // Free open-model rounds per day for everyone (no access code). ~100 Neurons per round → stays near the free allocation.
+    "MAX_FREE_AI_ROUNDS_PER_DAY": "150",
     "RATE_LIMIT_PER_MINUTE": "60",
     "REQUEST_TIMEOUT_MS": "45000",
     // Optional allow-lists. Empty = models are read live from each provider's /v1/models.

@@ -1,7 +1,7 @@
 // HTTP API of the AI Cyber Arena Worker. Platform-independent so it can be tested in Node.
 
 import { ROUND_OPTIONS } from '../../shared/arena.js';
-import { readConfig, publicLimits, worstCaseStep } from './config.js';
+import { readConfig, publicLimits, worstCaseStep, usesPaid, usesFreeAI } from './config.js';
 import { checkAccessCode, checkAdmin, accessConfigured, randomToken, sha256Hex, ipHash, corsHeaders, originAllowed, audit, MODEL_ID_RE, WORKERS_AI_MODEL_RE } from './security.js';
 import { listModels, extractWorkersAIText, workersAIUsage } from './providers.js';
 
@@ -109,17 +109,19 @@ export async function handle(request, env, opts = {}) {
         providers: agentProviderAvailable(env),
         defaults: { anthropic: cfg.defaultAnthropicModel, openai: cfg.defaultOpenaiModel },
         limits: publicLimits(cfg),
-        today: { tokens: g.today.tokens, costUSD: g.today.costUSD, realBattles: g.today.realBattles },
+        today: { tokens: g.today.tokens, costUSD: g.today.costUSD, realBattles: g.today.realBattles, freeAiRounds: g.today.freeAiRounds || 0 },
       });
     }
 
     if (path === '/api/models' && request.method === 'GET') {
-      if (!(await checkAccessCode(request, env))) return respond(request, cfg, { error: 'unauthorized' }, 401);
+      // Free open models are listed for everyone; paid provider lists only with the access code.
+      const authorized = await checkAccessCode(request, env);
       const res = {};
       for (const p of ['anthropic', 'openai', 'workers-ai']) {
-        res[p] = agentProviderAvailable(env)[p] ? await allowedModels(p, cfg, env, fetchImpl) : [];
+        const allowedHere = p === 'workers-ai' || authorized;
+        res[p] = allowedHere && agentProviderAvailable(env)[p] ? await allowedModels(p, cfg, env, fetchImpl) : [];
       }
-      return respond(request, cfg, { models: res, defaults: { anthropic: cfg.defaultAnthropicModel, openai: cfg.defaultOpenaiModel, 'workers-ai': cfg.workersAiModels[0] || '' }, source: { anthropic: cfg.anthropicModels.length ? 'configured' : 'provider_api', openai: cfg.openaiModels.length ? 'configured' : 'provider_api', 'workers-ai': 'configured' } });
+      return respond(request, cfg, { models: res, defaults: { anthropic: cfg.defaultAnthropicModel, openai: cfg.defaultOpenaiModel, 'workers-ai': cfg.workersAiModels[0] || '' }, source: { anthropic: cfg.anthropicModels.length ? 'configured' : 'provider_api', openai: cfg.openaiModels.length ? 'configured' : 'provider_api', 'workers-ai': 'configured' }, paidAccess: authorized });
     }
 
     if (path === '/api/admin/kill' && request.method === 'POST') {
@@ -152,9 +154,9 @@ export async function handle(request, env, opts = {}) {
       if (v.error) return respond(request, cfg, { error: v.error }, 400);
       const config = v.value;
       if (config.real) {
-        if (!(await checkAccessCode(request, env))) { audit('access_denied', { ip }); return respond(request, cfg, { error: 'unauthorized' }, 401); }
+        if (usesPaid(config) && !(await checkAccessCode(request, env))) { audit('access_denied', { ip }); return respond(request, cfg, { error: 'unauthorized' }, 401); }
         const est = worstCaseStep(cfg, config);
-        const chk = await (await doCall(gate(env), '/check', { newBattle: true, tokens: est.tokens, usd: est.usd })).json();
+        const chk = await (await doCall(gate(env), '/check', { newBattle: true, tokens: est.tokens, usd: est.usd, freeRound: usesFreeAI(config) })).json();
         if (!chk.ok) return respond(request, cfg, { error: chk.reason }, 429);
         await doCall(gate(env), '/commit', { newBattle: true });
       }
@@ -197,15 +199,16 @@ export async function handle(request, env, opts = {}) {
         const curData = await cur.json();
         if (cur.status !== 200) return respond(request, cfg, curData, cur.status);
         const real = curData.config.red.provider !== 'demo' || curData.config.blue.provider !== 'demo';
+        const free = usesFreeAI(curData.config);
         let dayBudget = null;
         if (real) {
-          if (!(await checkAccessCode(request, env))) { audit('access_denied', { ip, battle: battleId.slice(0, 8) }); return respond(request, cfg, { error: 'unauthorized' }, 401); }
+          if (usesPaid(curData.config) && !(await checkAccessCode(request, env))) { audit('access_denied', { ip, battle: battleId.slice(0, 8) }); return respond(request, cfg, { error: 'unauthorized' }, 401); }
           const est = worstCaseStep(cfg, curData.config);
-          dayBudget = await (await doCall(gate(env), '/check', { tokens: est.tokens, usd: est.usd })).json();
+          dayBudget = await (await doCall(gate(env), '/check', { tokens: est.tokens, usd: est.usd, freeRound: free })).json();
         }
         const r = await doCall(stub, '/step', { tokenHash, dayBudget });
         const d = await r.json();
-        if (real && d.usageDelta) await doCall(gate(env), '/commit', { tokens: d.usageDelta.tokens, usd: d.usageDelta.usd, step: true });
+        if (real && d.usageDelta) await doCall(gate(env), '/commit', { tokens: d.usageDelta.tokens, usd: d.usageDelta.usd, step: true, freeRound: free });
         return respond(request, cfg, d, r.status);
       }
     }

@@ -325,7 +325,8 @@ test('model allow-list and live model listing', async () => {
   const d = await r.json();
   assert.deepEqual(d.models.anthropic, ['claude-live-x']);
   assert.deepEqual(d.models.openai, ['gpt-live-y']);
-  assert.equal((await handle(req('/api/models'), env2, { fetchImpl: listing })).status, 401);
+  const anon = await (await handle(req('/api/models'), env2, { fetchImpl: listing })).json();
+  assert.deepEqual(anon.models.anthropic, [], 'paid model lists need the access code');
   _clearModelCache();
 });
 

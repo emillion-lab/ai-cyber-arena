@@ -16,7 +16,7 @@ export class GateCore {
 
   async day() {
     const key = `day:${today()}`;
-    return { key, val: (await this.ctx.storage.get(key)) || { tokens: 0, costUSD: 0, realBattles: 0, steps: 0 } };
+    return { key, val: (await this.ctx.storage.get(key)) || { tokens: 0, costUSD: 0, realBattles: 0, steps: 0, freeAiRounds: 0 } };
   }
 
   async fetch(request) {
@@ -40,6 +40,7 @@ export class GateCore {
       if (cfg.aiDisabled || killed) return json({ ok: false, reason: 'ai_disabled' });
       const { val } = await this.day();
       if (body.newBattle && val.realBattles >= cfg.maxRealBattlesPerDay) return json({ ok: false, reason: 'daily_battle_limit' });
+      if (body.freeRound && (val.freeAiRounds || 0) >= cfg.maxFreeAiRoundsPerDay) return json({ ok: false, reason: 'daily_free_ai_limit' });
       if (val.tokens + (body.tokens || 0) > cfg.maxTokensPerDay) return json({ ok: false, reason: 'daily_token_budget_exhausted' });
       if (val.costUSD + (body.usd || 0) > cfg.maxCostPerDayUSD) return json({ ok: false, reason: 'daily_cost_budget_exhausted' });
       return json({ ok: true, today: val });
@@ -51,6 +52,7 @@ export class GateCore {
       val.costUSD += Math.max(0, body.usd || 0);
       if (body.newBattle) val.realBattles += 1;
       if (body.step) val.steps += 1;
+      if (body.freeRound) val.freeAiRounds = (val.freeAiRounds || 0) + 1;
       await this.ctx.storage.put(key, val);
       return json({ ok: true, today: val });
     }

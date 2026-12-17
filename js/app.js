@@ -1,7 +1,7 @@
 // AI Cyber Arena — browser controller.
 import { replay, actionLog, historyToCSV, fingerprint, ENGINE_VERSION, ROUND_OPTIONS } from '../shared/arena.js';
-import { LocalRunner, RemoteRunner, ArenaAPI, label, explain } from './api.js?v=20261217b';
-import { renderSnapshot, renderEmpty, setNotice, renderChampionship } from './ui.js?v=20261217b';
+import { LocalRunner, RemoteRunner, ArenaAPI, label, explain } from './api.js?v=20261217c';
+import { renderSnapshot, renderEmpty, setNotice, renderChampionship } from './ui.js?v=20261217c';
 
 const $ = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -52,6 +52,8 @@ function readConfig() {
   };
 }
 const isReal = (cfg) => cfg.red.provider !== 'demo' || cfg.blue.provider !== 'demo';
+// Only Claude/GPT cost money and need the access code; free open models (Workers AI) do not.
+const isPaid = (cfg) => ['anthropic', 'openai'].includes(cfg.red.provider) || ['anthropic', 'openai'].includes(cfg.blue.provider);
 
 function fillModels(role) {
   const p = $(`${role}Provider`).value;
@@ -147,7 +149,7 @@ function makeRunner(cfg) {
     if (cfg[r].provider !== 'demo' && !cfg[r].model) throw new Error('Open AI SETTINGS, connect the Worker and load models first.');
   }
   app.accessCode = $('accessCode').value;
-  if (!app.accessCode) throw new Error('Real AI needs the access code (AI SETTINGS).');
+  if (isPaid(cfg) && !app.accessCode) throw new Error('Claude/GPT battles need the access code.');
   return new RemoteRunner(new ArenaAPI(currentWorkerUrl(), app.accessCode), cfg);
 }
 
@@ -221,7 +223,7 @@ async function resume() {
   if (!app.runner.local) {
     app.accessCode = $('accessCode').value;
     app.runner.api.code = app.accessCode;
-    if (!app.accessCode) { setNotice('Enter the access code in AI SETTINGS to resume a real AI battle.'); return; }
+    if (isPaid(app.runner.config) && !app.accessCode) { setNotice('Enter the access code to resume a Claude/GPT battle.'); return; }
   }
   try { show(await app.runner.control('resume'), false); } catch (e) { setNotice(e.message); return; }
   app.status = 'running';
@@ -275,7 +277,7 @@ async function championship() {
   const scenarios = Number($('champScenarios').value) || 2;
   const real = isReal(base);
   app.accessCode = $('accessCode').value;
-  if (real && !app.accessCode) { setNotice('Real AI championship needs the access code (AI SETTINGS).'); return; }
+  if (isPaid(base) && !app.accessCode) { setNotice('A Claude/GPT championship needs the access code.'); return; }
   app.champStop = false;
   app.champ = { status: 'running', startedAt: new Date().toISOString(), rounds: base.rounds, baseSeed: base.seed, matches: [], standings: {} };
   updateButtons();
@@ -423,7 +425,7 @@ async function connect() {
       `Prices configured for: ${d.limits.pricingConfiguredFor.join(', ') || 'none (costs shown as unknown)'}`,
       `Today: ${d.today.tokens} tokens, ≈ $${d.today.costUSD.toFixed(4)}, ${d.today.realBattles} real battles`,
     ];
-    if (app.accessCode) {
+    {
       const m = await api.models();
       if (m.status !== 200) lines.push(`Models: ${explain(m)}`);
       else {
@@ -431,9 +433,11 @@ async function connect() {
         app.defaults = m.data.defaults;
         app.models['workers-ai'] = app.models['workers-ai'] || [];
         modelsLoaded = true;
+        app.paidAccess = !!m.data.paidAccess;
         lines.push(`Models: Claude ${app.models.anthropic.length} · GPT ${app.models.openai.length} · Workers AI ${app.models['workers-ai'].length} (free open models)`);
+        if (!m.data.paidAccess) lines.push('Claude/GPT model lists need the access code.');
       }
-    } else lines.push('Enter the access code to load models.');
+    }
     box.textContent = lines.join('\n');
     app.workerStatus = d;
     fillModels('red'); fillModels('blue');
@@ -460,7 +464,7 @@ async function restoreBattle() {
     if (['finished', 'stopped'].includes(snap.status)) { app.status = 'finished'; localStorage.removeItem(LS_BATTLE); }
     else {
       app.status = 'paused';
-      setNotice('Restored your unfinished real AI battle from the Worker. Enter the access code (AI SETTINGS) and press RESUME.', true);
+      setNotice(isPaid(snap.config) ? 'Restored your unfinished Claude/GPT battle. Enter the access code and press RESUME.' : 'Restored your unfinished AI battle. Press RESUME to continue.', true);
     }
     updateButtons();
   } catch {
@@ -473,23 +477,23 @@ async function restoreBattle() {
 const I18N = {
   en: {
     title: 'Choose a battle', start: '▶ Start', demoT: 'Demo', demoD: 'Two scripted bots, no AI. Starts instantly, works offline.',
-    freeT: 'Free AI', freeD: 'Real open AI models (GPT-OSS vs Llama) on Cloudflare. Free daily limit.',
+    freeT: 'Free AI', freeD: 'Real open AI models (GPT-OSS vs Llama) on Cloudflare. Free, no code needed.',
     paidT: 'Claude vs GPT', paidD: 'The paid models from Anthropic and OpenAI.',
     remember: 'Remember on this device', codePh: 'Access code', pause: 'PAUSE', resume: 'RESUME', stop: 'STOP', new: 'NEW BATTLE',
-    advanced: '⚙ Advanced settings', needCode: 'Enter the access code once, then press Start.', wrongCode: 'Access code is wrong.',
+    advanced: '⚙ Advanced settings', needCode: 'Claude vs GPT costs money: enter the access code once, then press Start.', wrongCode: 'Access code is wrong.', freeLimit: 'Free AI limit for today is used up. Try again tomorrow — Demo still works.',
     checking: 'Checking the Worker…', noWorker: 'The Worker is not reachable right now. Demo still works.',
-    freeReady: 'Ready · free daily limit', paidNoKeys: 'Not available: the Claude and GPT API keys are not set on the Worker.',
+    freeReady: 'Ready · free', paidNoKeys: 'Not available: the Claude and GPT API keys are not set on the Worker.',
     paidOne: 'Only one key is set — use Advanced settings to play it against a bot.', paidReady: 'Ready · paid per use',
     aiOff: 'AI calls are switched off on the Worker.', starting: 'Starting…',
   },
   bg: {
     title: 'Избери битка', start: '▶ Старт', demoT: 'Демо', demoD: 'Два скриптирани бота, без AI. Тръгва веднага, работи и без интернет.',
-    freeT: 'Безплатен AI', freeD: 'Истински отворени AI модели (GPT-OSS срещу Llama) в Cloudflare. Безплатен дневен лимит.',
+    freeT: 'Безплатен AI', freeD: 'Истински отворени AI модели (GPT-OSS срещу Llama) в Cloudflare. Безплатно, без код.',
     paidT: 'Claude срещу GPT', paidD: 'Платените модели на Anthropic и OpenAI.',
     remember: 'Запомни на това устройство', codePh: 'Код за достъп', pause: 'ПАУЗА', resume: 'ПРОДЪЛЖИ', stop: 'СТОП', new: 'НОВА БИТКА',
-    advanced: '⚙ Разширени настройки', needCode: 'Въведи кода за достъп веднъж и натисни Старт.', wrongCode: 'Грешен код за достъп.',
+    advanced: '⚙ Разширени настройки', needCode: 'Claude срещу GPT струва пари: въведи кода веднъж и натисни Старт.', wrongCode: 'Грешен код за достъп.', freeLimit: 'Безплатният AI лимит за днес е изчерпан. Опитай утре — Демото работи.',
     checking: 'Проверявам Worker-а…', noWorker: 'Worker-ът не отговаря в момента. Демото работи.',
-    freeReady: 'Готово · безплатен дневен лимит', paidNoKeys: 'Не е налично: ключовете за Claude и GPT не са сложени в Worker-а.',
+    freeReady: 'Готово · безплатно', paidNoKeys: 'Не е налично: ключовете за Claude и GPT не са сложени в Worker-а.',
     paidOne: 'Сложен е само единият ключ — пусни го срещу бот от Разширени настройки.', paidReady: 'Готово · плаща се на употреба',
     aiOff: 'AI заявките са изключени в Worker-а.', starting: 'Стартирам…',
   },
@@ -535,7 +539,8 @@ function refreshCards() {
   $('qPaid').disabled = busy || off || !both;
   setCardStatus('qPaidStatus', off ? t('aiOff') : both ? t('paidReady') : one ? t('paidOne') : t('paidNoKeys'), !off && both);
   $('cardPaid').classList.toggle('unavailable', !both);
-  $('qCodeRow').hidden = !!$('accessCode').value;
+  // the access code is only for Claude/GPT, and only asked for when that card can actually start
+  $('qCodeRow').hidden = !both || !!$('accessCode').value;
 }
 
 async function checkWorker() {
@@ -549,13 +554,13 @@ async function checkWorker() {
 
 async function quickStart(preset) {
   setNotice('');
-  if (preset !== 'C') {
+  if (preset === 'A') {
     const code = $('accessCode').value || $('qCode').value.trim();
     if (!code) { $('qCodeRow').hidden = false; $('qCode').focus(); setNotice(t('needCode')); return; }
     $('accessCode').value = code;
     setNotice(t('starting'), true);
-    const ok = await connect();
-    if (!ok) {
+    await connect();
+    if (!app.paidAccess) {
       $('accessCode').value = '';
       try { localStorage.removeItem(LS_CODE); } catch { /* ignore */ }
       $('qCodeRow').hidden = false; $('qCode').value = ''; $('qCode').focus();
@@ -563,6 +568,9 @@ async function quickStart(preset) {
       return;
     }
     rememberCode(code);
+  } else if (preset === 'D') {
+    setNotice(t('starting'), true);
+    if (!(app.models['workers-ai'] || []).length) await connect();
   }
   if (app.status === 'finished') { app.runner = null; app.snap = null; app.status = 'idle'; }
   applyPreset(preset);
@@ -580,7 +588,7 @@ function initQuickStart() {
   $('qDemo').addEventListener('click', () => quickStart('C'));
   $('qFree').addEventListener('click', () => quickStart('D'));
   $('qPaid').addEventListener('click', () => quickStart('A'));
-  $('qCode').addEventListener('keydown', (e) => { if (e.key === 'Enter') quickStart('D'); });
+  $('qCode').addEventListener('keydown', (e) => { if (e.key === 'Enter') quickStart('A'); });
   $('qRemember').addEventListener('change', () => { if (!$('qRemember').checked) rememberCode(''); });
   $('qLang').addEventListener('click', () => {
     lang = lang === 'bg' ? 'en' : 'bg';
@@ -588,7 +596,7 @@ function initQuickStart() {
     applyLang();
   });
   applyLang();
-  checkWorker().then(() => { if ($('accessCode').value) connect().then(refreshCards); });
+  checkWorker().then(() => connect()).then(refreshCards);
 }
 
 // ------------------------------------------------------------ init

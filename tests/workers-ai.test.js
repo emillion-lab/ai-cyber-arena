@@ -88,10 +88,16 @@ test('Workers AI: transient model error is retried once', async () => {
   assert.equal(s.data.battle.view.history[0].red.agent.source, 'llm');
 });
 
-test('Workers AI: access code required, model allow-list enforced, binding required', async () => {
+test('Workers AI: no access code needed, model allow-list enforced, binding required', async () => {
   const ai = fakeAI(({ role }) => ({ response: answer(role) }));
   const env = envWith(ai);
-  assert.equal((await create(env, cfg(), {})).status, 401);
+  const open = await create(env, cfg(), {});
+  assert.equal(open.status, 201, 'free open models start without a code');
+  const st = await step(env, open.data.battleId, open.data.token, {});
+  assert.equal(st.status, 200);
+  ai.calls.length = 0;
+  // a battle that involves a paid provider still needs the code
+  assert.equal((await create(env, { ...cfg(), blue: { provider: 'anthropic', model: 'claude-test-1' } }, {})).status, 401);
   assert.equal((await create(env, { ...cfg(), red: { provider: 'workers-ai', model: '@cf/vendor/not-listed' } })).data.error, 'red_model_not_allowed');
   assert.equal((await create(env, { ...cfg(), red: { provider: 'workers-ai', model: 'https://evil.example/x' } })).data.error, 'invalid_red_model');
   const noAI = makeEnv({ WORKERS_AI_MODELS: M1 });
@@ -106,4 +112,30 @@ test('Workers AI models are listed for the page and status reports the binding',
   assert.equal(m.defaults['workers-ai'], M1);
   const st = await (await handle(req('/api/status'), env)).json();
   assert.equal(st.providers['workers-ai'], true);
+});
+
+test('Workers AI: daily round cap stops free battles, paid models unaffected by it', async () => {
+  const ai = fakeAI(({ role }) => ({ response: answer(role) }));
+  const env = envWith(ai, { MAX_FREE_AI_ROUNDS_PER_DAY: '2' });
+  const c = await create(env, cfg(10), {});
+  assert.equal((await step(env, c.data.battleId, c.data.token, {})).status, 200);
+  assert.equal((await step(env, c.data.battleId, c.data.token, {})).status, 200);
+  const third = await step(env, c.data.battleId, c.data.token, {});
+  assert.equal(third.status, 429);
+  assert.equal(third.data.error, 'daily_free_ai_limit');
+  assert.equal(ai.calls.length, 4, 'no model call after the cap');
+  const again = await create(env, cfg(), {});
+  assert.equal(again.data.error, 'daily_free_ai_limit');
+  const st = await (await handle(req('/api/status'), env)).json();
+  assert.equal(st.today.freeAiRounds, 2);
+});
+
+test('models: open models listed without code, paid lists only with code', async () => {
+  const env = envWith(fakeAI(() => ({ response: '{}' })));
+  const anon = await (await handle(req('/api/models'), env)).json();
+  assert.deepEqual(anon.models['workers-ai'], [M1, M2]);
+  assert.deepEqual(anon.models.anthropic, []);
+  assert.equal(anon.paidAccess, false);
+  const auth = await (await handle(req('/api/models', { headers: CODE }), env)).json();
+  assert.deepEqual(auth.models.anthropic, ['claude-test-1']);
 });

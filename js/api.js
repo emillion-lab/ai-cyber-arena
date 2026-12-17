@@ -119,13 +119,14 @@ export class RemoteRunner {
 export function explain(r) {
   const e = r && r.data && r.data.error ? r.data.error : `HTTP ${r ? r.status : '?'}`;
   const map = {
-    unauthorized: 'Access code missing or wrong.',
+    unauthorized: 'Access code missing or wrong (needed only for Claude/GPT).',
     rate_limited: 'Too many requests — slow down.',
     ai_disabled: 'Paid AI calls are disabled on the Worker (kill switch).',
     origin_not_allowed: 'This site is not in ALLOWED_ORIGINS of the Worker.',
     anthropic_not_configured: 'ANTHROPIC_API_KEY is not set on the Worker.',
     openai_not_configured: 'OPENAI_API_KEY is not set on the Worker.',
     daily_battle_limit: 'Daily battle limit reached.',
+    daily_free_ai_limit: 'Free AI limit for today is used up (resets at 02:00 Sofia time). Demo still works.',
     daily_token_budget_exhausted: 'Daily token budget exhausted.',
     daily_cost_budget_exhausted: 'Daily cost budget exhausted.',
     battle_token_budget_exhausted: 'Battle token budget exhausted — battle ended.',

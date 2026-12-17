@@ -2,7 +2,7 @@
 
 import { ROUND_OPTIONS } from '../../shared/arena.js';
 import { readConfig, publicLimits, worstCaseStep } from './config.js';
-import { checkAccessCode, checkAdmin, randomToken, sha256Hex, ipHash, corsHeaders, originAllowed, audit, MODEL_ID_RE } from './security.js';
+import { checkAccessCode, checkAdmin, accessConfigured, randomToken, sha256Hex, ipHash, corsHeaders, originAllowed, audit, MODEL_ID_RE } from './security.js';
 import { listModels } from './providers.js';
 
 export const VERSION = '1.0.0';
@@ -104,7 +104,7 @@ export async function handle(request, env, opts = {}) {
       return respond(request, cfg, {
         version: VERSION,
         aiEnabled: !g.killed,
-        accessControl: !!env.ACCESS_CODE,
+        accessControl: accessConfigured(env),
         providers: agentProviderAvailable(env),
         defaults: { anthropic: cfg.defaultAnthropicModel, openai: cfg.defaultOpenaiModel },
         limits: publicLimits(cfg),

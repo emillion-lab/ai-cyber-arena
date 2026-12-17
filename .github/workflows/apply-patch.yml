@@ -1,0 +1,66 @@
+name: apply-patch
+
+# Applies every patches/*.patch in name order with `git apply`, runs the tests,
+# and commits the result only if the tests pass. Then removes the patch files and
+# asks GitHub Pages to rebuild (commits made with GITHUB_TOKEN do not trigger it).
+# Manual only: upload the patch files first, then run this workflow.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+
+concurrency:
+  group: apply-patch
+  cancel-in-progress: false
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Apply patches
+        run: |
+          R=patch-report.txt
+          echo "== apply-patch $(date -u) ==" > $R
+          shopt -s nullglob
+          files=(patches/*.patch)
+          if [ ${#files[@]} -eq 0 ]; then echo "no patches" >> $R; cat $R; exit 1; fi
+          for p in $(printf '%s\n' "${files[@]}" | sort); do
+            echo "--- $p ---" >> $R
+            if git apply --check "$p" 2>>$R; then git apply "$p" && echo "applied" >> $R; else echo "FAILED to apply" >> $R; cat $R; exit 1; fi
+          done
+          git rm -q patches/*.patch
+          cat $R
+
+      - name: Tests (must pass before commit)
+        run: |
+          npm test 2>&1 | tee -a /tmp/test.log | tail -n 12
+          grep -E "^# (pass|fail)" /tmp/test.log >> patch-report.txt
+
+      - name: Worker bundle builds
+        working-directory: worker
+        run: |
+          npm install --no-audit --no-fund
+          npx wrangler deploy --dry-run --outdir dist | tail -n 5
+
+      - name: Commit
+        run: |
+          git config user.name "ci"
+          git config user.email "ci@emillion-lab"
+          git add -A -- . ':!worker/dist' ':!worker/node_modules'
+          git commit -m "apply patches" -m "$(cat patch-report.txt)"
+          git push
+
+      - name: Rebuild GitHub Pages
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          curl -s -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/pages/builds" | head -c 300

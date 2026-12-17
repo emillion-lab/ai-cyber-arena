@@ -1,11 +1,7 @@
-== apply-patch Thu Dec 17 19:23:34 UTC 2026 ==
---- patches/09-story.patch ---
+== apply-patch Thu Dec 17 19:31:04 UTC 2026 ==
+--- patches/12-unused-target.patch ---
 applied
---- patches/10-app.patch ---
-applied
---- patches/11-ui.patch ---
-applied
-# pass 56
+# pass 58
 # fail 0
 --- wrangler dry-run exit 0 ---
 env.MAX_BATTLE_MINUTES ("45")                                                    Environment Variable      

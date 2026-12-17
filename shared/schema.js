@@ -55,8 +55,12 @@ export function validateDecision(role, obj) {
   const schema = decisionSchema(role);
   for (const k of Object.keys(obj)) if (!schema.properties[k]) errors.push(`unexpected_field:${k.slice(0, 30)}`);
   if (typeof obj.action !== 'string' || !schema.properties.action.enum.includes(obj.action)) errors.push('invalid_action');
-  const target = obj.target == null ? '' : obj.target;
-  if (typeof target !== 'string' || !schema.properties.target.enum.includes(target)) errors.push('invalid_target');
+  // Only Blue's UPDATE_DETECTION_RULE uses a target. Some open models fill the field anyway; an unused
+  // target has no effect, so it is dropped instead of costing the agent its turn.
+  const needsTarget = role === 'blue' && obj.action === 'UPDATE_DETECTION_RULE';
+  let target = obj.target == null ? '' : obj.target;
+  if (!needsTarget) target = '';
+  else if (typeof target !== 'string' || !schema.properties.target.enum.includes(target)) errors.push('invalid_target');
   if (typeof obj.reasoning !== 'string') errors.push('missing_reasoning');
   if (role === 'blue' && obj.action === 'UPDATE_DETECTION_RULE' && !SIGNALS.includes(target)) errors.push('rule_needs_signal_target');
   if (errors.length) return { ok: false, errors };

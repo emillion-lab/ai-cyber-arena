@@ -1,8 +1,8 @@
 // AI Cyber Arena — browser controller.
 import { replay, actionLog, historyToCSV, fingerprint, ENGINE_VERSION, ROUND_OPTIONS } from '../shared/arena.js';
-import { LocalRunner, RemoteRunner, ArenaAPI, label, explain } from './api.js?v=20261217d';
-import { renderSnapshot, renderEmpty, setNotice, renderChampionship } from './ui.js?v=20261217d';
-import { renderStory, agentName } from './story.js?v=20261217d';
+import { LocalRunner, RemoteRunner, ArenaAPI, label, explain } from './api.js?v=20261217e';
+import { renderSnapshot, renderEmpty, setNotice, renderChampionship } from './ui.js?v=20261217e';
+import { renderStory, agentName, agentMeta } from './story.js?v=20261217e';
 
 const $ = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -611,7 +611,7 @@ function fillFreePickers() {
   for (const [id, want] of [['qRedModel', PRESETS.D.redModel], ['qBlueModel', PRESETS.D.blueModel]]) {
     const sel = $(id);
     const prev = sel.value || want;
-    sel.replaceChildren(...list.map((m) => new Option(agentName({ provider: 'workers-ai', model: m }, lang), m)));
+    sel.replaceChildren(...list.map((m) => { const a = { provider: 'workers-ai', model: m }; const meta = agentMeta(a, lang, true); return new Option(meta ? `${agentName(a, lang)} · ${meta}` : agentName(a, lang), m); }));
     if (list.includes(prev)) sel.value = prev;
   }
 }

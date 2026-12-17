@@ -89,6 +89,8 @@ GLM 4.7 Flash and Granite 4 Micro (list in `WORKERS_AI_MODELS`, each checked liv
 `/api/admin/ai-probe`). They use Cloudflare's free daily allocation; the Worker caps free rounds per
 day (`MAX_FREE_AI_ROUNDS_PER_DAY`).
 
+First simulation of all 8 models (who defends best, which ones are slow): [docs/simulation-2026-12-17.md](docs/simulation-2026-12-17.md).
+
 ### Your own API key (BYOK)
 The **Your API key** card lets any visitor play with their own Anthropic and/or OpenAI key:
 - the key is kept only in the tab's JavaScript memory (not in localStorage, gone on reload);

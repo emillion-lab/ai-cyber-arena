@@ -209,3 +209,4 @@ details.controls[open] > summary { color: var(--text); margin-bottom: 8px; }
   .story { margin: 10px 8px; }
 }
 .storylog .red, .storylog .blue, .storylog .money { display: block; }
+.vsline .meta { font-size: 10px; color: var(--muted); margin-top: 2px; }

@@ -1,22 +1,40 @@
 // Plain-language view of a battle: who fights whom, the money, one sentence per round, verdict.
 // Everything is computed from engine data already on screen; text goes in via textContent only.
 
-import { h } from './ui.js?v=20261217d';
+import { h } from './ui.js?v=20261217e';
 
 const $ = (id) => document.getElementById(id);
 const eur = (n) => `${Math.round(Number(n) || 0).toLocaleString('de-DE')} €`;
 
-// Friendly names for the open models on Cloudflare Workers AI.
-export const MODEL_NAMES = {
-  '@cf/openai/gpt-oss-120b': 'GPT-OSS 120B (OpenAI, open)',
-  '@cf/openai/gpt-oss-20b': 'GPT-OSS 20B (OpenAI, open)',
-  '@cf/meta/llama-4-scout-17b-16e-instruct': 'Llama 4 Scout (Meta)',
-  '@cf/meta/llama-3.3-70b-instruct-fp8-fast': 'Llama 3.3 70B (Meta)',
-  '@cf/google/gemma-4-26b-a4b-it': 'Gemma 4 26B (Google)',
-  '@cf/mistralai/mistral-small-3.1-24b-instruct': 'Mistral Small 3.1 (Mistral)',
-  '@cf/zai-org/glm-4.7-flash': 'GLM 4.7 Flash (Zhipu AI)',
-  '@cf/ibm-granite/granite-4.0-h-micro': 'Granite 4 Micro (IBM)',
+// Open models on Cloudflare Workers AI: name plus "weight class" facts (from the makers' model cards).
+// total/active = parameters in billions; arch: moe | dense | hybrid; kind: reasoning | instruct.
+export const MODEL_INFO = {
+  '@cf/openai/gpt-oss-120b': { name: 'GPT-OSS 120B', maker: 'OpenAI', year: 2025, total: 117, active: 5.1, arch: 'moe', kind: 'reasoning' },
+  '@cf/openai/gpt-oss-20b': { name: 'GPT-OSS 20B', maker: 'OpenAI', year: 2025, total: 21, active: 3.6, arch: 'moe', kind: 'reasoning' },
+  '@cf/meta/llama-4-scout-17b-16e-instruct': { name: 'Llama 4 Scout', maker: 'Meta', year: 2025, total: 109, active: 17, arch: 'moe', kind: 'instruct' },
+  '@cf/meta/llama-3.3-70b-instruct-fp8-fast': { name: 'Llama 3.3 70B', maker: 'Meta', year: 2024, total: 70, active: 70, arch: 'dense', kind: 'instruct' },
+  '@cf/google/gemma-4-26b-a4b-it': { name: 'Gemma 4 26B', maker: 'Google', year: 2026, total: 26, active: 4, arch: 'moe', kind: 'reasoning' },
+  '@cf/mistralai/mistral-small-3.1-24b-instruct': { name: 'Mistral Small 3.1', maker: 'Mistral', year: 2025, total: 24, active: 24, arch: 'dense', kind: 'instruct' },
+  '@cf/zai-org/glm-4.7-flash': { name: 'GLM 4.7 Flash', maker: 'Zhipu AI', year: 2026, total: 31, active: 3, arch: 'moe', kind: 'reasoning' },
+  '@cf/ibm-granite/granite-4.0-h-micro': { name: 'Granite 4 Micro', maker: 'IBM', year: 2025, total: 3, active: 3, arch: 'hybrid', kind: 'instruct' },
 };
+export const MODEL_NAMES = Object.fromEntries(Object.entries(MODEL_INFO).map(([k, v]) => [k, `${v.name} (${v.maker})`]));
+// Weight class by total size: 3 heavy (70B+), 2 middle (10-69B), 1 light (<10B).
+export const weightClass = (info) => (!info ? 0 : info.total >= 70 ? 3 : info.total >= 10 ? 2 : 1);
+const CLASS = { en: ['', 'light', 'middle', 'heavy'], bg: ['', 'лека', 'средна', 'тежка'] };
+const ARCH = { en: { moe: 'MoE', dense: 'dense', hybrid: 'hybrid Mamba' }, bg: { moe: 'MoE', dense: 'плътен', hybrid: 'хибрид Mamba' } };
+const KIND = { en: { reasoning: 'thinks first', instruct: 'answers directly' }, bg: { reasoning: 'мисли преди отговор', instruct: 'отговаря директно' } };
+
+// One line of facts, e.g. "heavy · 117B (5.1B active) · MoE · thinks first · 2025".
+export function agentMeta(a, lang = 'en', short = false) {
+  const i = a && a.provider === 'workers-ai' ? MODEL_INFO[a.model] : null;
+  if (!i) return '';
+  const L = lang === 'bg' ? 'bg' : 'en';
+  const cls = `${CLASS[L][weightClass(i)]}${L === 'bg' ? ' категория' : ' weight'}`;
+  if (short) return `${CLASS[L][weightClass(i)]} · ${i.total}B · ${KIND[L][i.kind]} · ${i.year}`;
+  const act = i.active === i.total ? '' : ` (${i.active}B ${L === 'bg' ? 'активни' : 'active'})`;
+  return `${cls} · ${i.total}B${act} · ${ARCH[L][i.arch]} · ${KIND[L][i.kind]} · ${i.year}`;
+}
 
 export function agentName(a, lang = 'en') {
   if (!a) return '—';
@@ -35,6 +53,7 @@ const TXT = {
     redWin: { material_loss: 'Attacker wins: stole {dmg} — over the {need} line.', critical_breach: 'Attacker wins: a critical breach of {dmg}.', admin_compromise: 'Attacker wins: got admin rights in the bank.' },
     blueWin: 'Defender wins: the bank lost {dmg}, below the {need} line. {saved} was saved by freezing transfers.',
     noWin: 'Battle stopped without a winner ({why}).',
+    upsetSize: 'Upset! {w} ({wb}B) beat the bigger {l} ({lb}B).', upsetAge: 'Upset! {w} from {wy} beat the newer {l} ({ly}).',
     round: 'Round {n}', lost: 'Bank lost {x}.', froze: 'Froze {x} in time.', noLoss: 'No money lost.',
     worked: 'it worked', failed: 'it failed', fallback: '(the model gave no valid answer, so it skipped the turn)',
     falsePos: '— a false alarm, nothing real was there', hit: '— it hit the real attack',
@@ -49,6 +68,7 @@ const TXT = {
     redWin: { material_loss: 'Печели нападателят: открадна {dmg} — над прага от {need}.', critical_breach: 'Печели нападателят: критичен пробив от {dmg}.', admin_compromise: 'Печели нападателят: взе админ права в банката.' },
     blueWin: 'Печели защитникът: банката загуби {dmg}, под прага от {need}. Спасени със замразяване: {saved}.',
     noWin: 'Битката е спряна без победител ({why}).',
+    upsetSize: 'Изненада! {w} ({wb}B) би по-големия {l} ({lb}B).', upsetAge: 'Изненада! {w} от {wy} г. би по-новия {l} ({ly} г.).',
     round: 'Рунд {n}', lost: 'Банката загуби {x}.', froze: 'Замразени навреме: {x}.', noLoss: 'Без загуба.',
     worked: 'успя', failed: 'не успя', fallback: '(моделът не даде валиден отговор и пропусна хода)',
     falsePos: '— фалшива тревога, нямаше реална атака', hit: '— улучи истинската атака',
@@ -56,6 +76,15 @@ const TXT = {
     blue: { MONITOR: 'засилва наблюдението', INVESTIGATE: 'разследва тревогите', RATE_LIMIT: 'ограничава заявките', BLOCK_SESSION: 'блокира подозрителна сесия', REQUIRE_MFA: 'пуска двуфакторен вход', RESTRICT_API: 'заключва API-то', FREEZE_TRANSACTION: 'замразява подозрителните преводи', ISOLATE_ACCOUNT: 'изолира пробити сметки', UPDATE_DETECTION_RULE: 'добавя правило за откриване', WAIT: 'изчаква' },
   },
 };
+// An upset: the winner is in a lighter weight class, or an older model beat a newer one.
+export function upset(cfg, winner) {
+  if (!cfg || !winner) return null;
+  const w = MODEL_INFO[cfg[winner].model]; const l = MODEL_INFO[cfg[winner === 'red' ? 'blue' : 'red'].model];
+  if (cfg.red.provider !== 'workers-ai' || cfg.blue.provider !== 'workers-ai' || !w || !l) return null;
+  if (weightClass(w) < weightClass(l)) return { kind: 'upsetSize', w: w.name, l: l.name, wb: w.total, lb: l.total };
+  if (w.year < l.year) return { kind: 'upsetAge', w: w.name, l: l.name, wy: w.year, ly: l.year };
+  return null;
+}
 const fill = (s, o) => s.replace(/\{(\w+)\}/g, (_, k) => (o[k] == null ? '' : o[k]));
 
 export function roundSentence(r, T) {
@@ -73,6 +102,8 @@ export function renderStory(snap, lang = 'en') {
   const v = snap.view;
   $('storyRedName').textContent = agentName(cfg && cfg.red, lang);
   $('storyBlueName').textContent = agentName(cfg && cfg.blue, lang);
+  $('storyRedMeta').textContent = agentMeta(cfg && cfg.red, lang);
+  $('storyBlueMeta').textContent = agentMeta(cfg && cfg.blue, lang);
   $('storyRedRole').textContent = T.attacker;
   $('storyBlueRole').textContent = T.defender;
   $('storyVsWord').textContent = T.vs;
@@ -107,5 +138,7 @@ export function renderStory(snap, lang = 'en') {
     vd.className = `verdict ${v.winner || 'none'}`;
     vd.textContent = v.winner === 'red' ? fill(T.redWin[v.endReason] || T.redWin.material_loss, o)
       : v.winner === 'blue' ? fill(T.blueWin, o) : fill(T.noWin, o);
+    const up = upset(cfg, v.winner);
+    if (up) vd.textContent += ` ${fill(T[up.kind], up)}`;
   } else vd.hidden = true;
 }

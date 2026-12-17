@@ -1,7 +1,9 @@
-== apply-patch Thu Dec 17 19:31:04 UTC 2026 ==
---- patches/12-unused-target.patch ---
+== apply-patch Thu Dec 17 20:04:36 UTC 2026 ==
+--- patches/13-tiers.patch ---
 applied
-# pass 58
+--- patches/14-sim-docs.patch ---
+applied
+# pass 60
 # fail 0
 --- wrangler dry-run exit 0 ---
 env.MAX_BATTLE_MINUTES ("45")                                                    Environment Variable      

@@ -7,7 +7,7 @@
   <meta name="description" content="Open-source cyber-range simulation where Claude and GPT compete as Red and Blue agents against a fictional bank. Deterministic engine, no real attacks.">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://*.workers.dev https: http://127.0.0.1:8787 http://localhost:8787; base-uri 'none'; form-action 'none'; object-src 'none'">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23080D18'/%3E%3Cpath d='M6 8l8 8-8 8' stroke='%23FF4757' stroke-width='3' fill='none'/%3E%3Cpath d='M26 8l-8 8 8 8' stroke='%2300BFFF' stroke-width='3' fill='none'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="css/style.css?v=20261217d">
+  <link rel="stylesheet" href="css/style.css?v=20261217e">
 </head>
 <body>
 <header class="top">
@@ -79,9 +79,9 @@
 
 <section id="story" class="panel story" aria-label="What is happening">
   <div class="vsline">
-    <div class="side red"><span id="storyRedRole" class="role">ATTACKER</span><b id="storyRedName">—</b></div>
+    <div class="side red"><span id="storyRedRole" class="role">ATTACKER</span><b id="storyRedName">—</b><small id="storyRedMeta" class="meta"></small></div>
     <span id="storyVsWord" class="vsword">vs</span>
-    <div class="side blue"><span id="storyBlueRole" class="role">DEFENDER</span><b id="storyBlueName">—</b></div>
+    <div class="side blue"><span id="storyBlueRole" class="role">DEFENDER</span><b id="storyBlueName">—</b><small id="storyBlueMeta" class="meta"></small></div>
   </div>
   <div class="stats">
     <div class="stat"><span id="stStolenL" class="slbl">Stolen</span><b id="stStolen" class="snum red">0 €</b></div>
@@ -242,6 +242,6 @@
   <p>AI Cyber Arena · by Emil Mihov · <a href="https://github.com/emillion-lab/ai-cyber-arena">source on GitHub</a> · MIT License</p>
 </footer>
 
-<script type="module" src="js/app.js?v=20261217d"></script>
+<script type="module" src="js/app.js?v=20261217e"></script>
 </body>
 </html>

@@ -73,5 +73,15 @@ export function worstCaseStep(cfg, config) {
 // Paid = calls a provider that bills per token (Anthropic, OpenAI). Workers AI open models run
 // inside Cloudflare's free daily allocation and need no access code; they have a daily round cap.
 export const PAID_PROVIDERS = ['anthropic', 'openai'];
-export const usesPaid = (config) => PAID_PROVIDERS.includes(config.red.provider) || PAID_PROVIDERS.includes(config.blue.provider);
+// An agent with key:'user' runs on the visitor's own API key (bring your own key): it is billed to
+// the visitor, so it needs no access code and is not counted against the operator's budgets.
+const serverPaid = (a) => PAID_PROVIDERS.includes(a.provider) && a.key !== 'user';
+export const usesPaid = (config) => serverPaid(config.red) || serverPaid(config.blue);
+export const usesUserKey = (config) => config.red.key === 'user' || config.blue.key === 'user';
+// The part of a battle that runs on the operator's account (user-key agents count as free here).
+export const serverView = (config) => ({
+  ...config,
+  red: config.red.key === 'user' ? { provider: 'demo', model: 'alpha' } : config.red,
+  blue: config.blue.key === 'user' ? { provider: 'demo', model: 'alpha' } : config.blue,
+});
 export const usesFreeAI = (config) => config.red.provider === 'workers-ai' || config.blue.provider === 'workers-ai';

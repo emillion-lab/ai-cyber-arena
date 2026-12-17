@@ -42,7 +42,7 @@
     "ANTHROPIC_MODELS": "",
     "OPENAI_MODELS": "",
     // Workers AI models offered in the page (first one is the default). Check names in the Workers AI catalog.
-    "WORKERS_AI_MODELS": "@cf/openai/gpt-oss-120b,@cf/meta/llama-4-scout-17b-16e-instruct,@cf/openai/gpt-oss-20b,@cf/google/gemma-4-26b-a4b-it,@cf/meta/llama-3.3-70b-instruct-fp8-fast,@cf/mistralai/mistral-small-3.1-24b-instruct,@cf/qwen/qwen3-30b-a3b-fp8,@cf/qwen/qwq-32b,@cf/deepseek-ai/deepseek-r1-distill-qwen-32b,@cf/zai-org/glm-4.7-flash,@cf/nvidia/nemotron-3-120b-a12b,@cf/ibm-granite/granite-4.0-h-micro,@cf/meta/llama-3.1-8b-instruct-fp8,@cf/deepseek-ai/deepseek-v4-flash-0731",
+    "WORKERS_AI_MODELS": "@cf/openai/gpt-oss-120b,@cf/meta/llama-4-scout-17b-16e-instruct,@cf/openai/gpt-oss-20b,@cf/google/gemma-4-26b-a4b-it,@cf/meta/llama-3.3-70b-instruct-fp8-fast,@cf/mistralai/mistral-small-3.1-24b-instruct,@cf/zai-org/glm-4.7-flash,@cf/ibm-granite/granite-4.0-h-micro",
     "DEFAULT_ANTHROPIC_MODEL": "",
     "DEFAULT_OPENAI_MODEL": "",
     // Prices per million tokens in USD, copied by YOU from the providers' official pricing pages.

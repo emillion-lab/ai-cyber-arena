@@ -63,7 +63,7 @@ export function corsHeaders(request, cfg) {
   if (origin && cfg.allowedOrigins.includes(origin)) {
     h['Access-Control-Allow-Origin'] = origin;
     h['Access-Control-Allow-Methods'] = 'GET, POST, OPTIONS';
-    h['Access-Control-Allow-Headers'] = 'Content-Type, X-Arena-Code, X-Battle-Token, X-Admin-Token';
+    h['Access-Control-Allow-Headers'] = 'Content-Type, X-Arena-Code, X-Battle-Token, X-Admin-Token, X-User-Anthropic-Key, X-User-OpenAI-Key';
     h['Access-Control-Max-Age'] = '600';
   }
   return h;
@@ -82,6 +82,18 @@ export function audit(evt, fields = {}) {
     safe[k] = typeof v === 'string' ? v.slice(0, 80) : v;
   }
   console.log(JSON.stringify({ t: new Date().toISOString(), evt, ...safe }));
+}
+
+// Bring-your-own-key: format checks only. Keys arrive per request in headers, are used for that
+// request's provider calls and are never stored, logged or returned.
+export const USER_KEY_RE = { anthropic: /^sk-ant-[A-Za-z0-9_\-]{20,200}$/, openai: /^sk-[A-Za-z0-9_\-]{20,300}$/ };
+export function readUserKeys(request) {
+  const out = {};
+  const a = (request.headers.get('X-User-Anthropic-Key') || '').trim();
+  const o = (request.headers.get('X-User-OpenAI-Key') || '').trim();
+  if (USER_KEY_RE.anthropic.test(a)) out.anthropic = a;
+  if (USER_KEY_RE.openai.test(o) && !o.startsWith('sk-ant-')) out.openai = o;
+  return out;
 }
 
 export const MODEL_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:\-]{0,99}$/;

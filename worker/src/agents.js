@@ -53,13 +53,15 @@ const PROVIDERS = { anthropic: callAnthropic, openai: callOpenAI, 'workers-ai': 
  * Ask one agent for a decision.
  * Returns { proposal:{action,target,reasoning}, source:'llm'|'fallback'|'demo', usage:{input,output,requests}, attempts, error }
  */
-export async function decide({ role, agent, observation, env, cfg, signal, fetchImpl, extra }) {
+export async function decide({ role, agent, observation, env, cfg, signal, fetchImpl, extra, userKeys }) {
   if (agent.provider === 'demo') {
     const proposal = role === 'red' ? demoRed(observation, agent.model) : demoBlue(observation, agent.model);
     return { proposal, source: 'demo', usage: { input: 0, output: 0, requests: 0 }, attempts: 0, error: null };
   }
   const call = PROVIDERS[agent.provider];
-  const apiKey = agent.provider === 'anthropic' ? env.ANTHROPIC_API_KEY : env.OPENAI_API_KEY;
+  // key:'user' → the visitor's own key for this request only; otherwise the Worker secret
+  const keys = agent.key === 'user' ? (userKeys || {}) : { anthropic: env.ANTHROPIC_API_KEY, openai: env.OPENAI_API_KEY };
+  const apiKey = agent.provider === 'anthropic' ? keys.anthropic : keys.openai;
   const { system, user } = buildPrompt(role, observation, extra);
   const usage = { input: 0, output: 0, requests: 0 };
   let lastError = null;

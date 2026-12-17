@@ -7,7 +7,7 @@ import {
   spectatorView, forceFinish, historyToCSV,
 } from '../../shared/arena.js';
 import { decide } from './agents.js';
-import { readConfig, costUSD, worstCaseStep } from './config.js';
+import { readConfig, costUSD, worstCaseStep, serverView } from './config.js';
 import { audit } from './security.js';
 
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } });
@@ -79,7 +79,7 @@ export class BattleCore {
     return json(publicRecord(rec));
   }
 
-  async step({ tokenHash, dayBudget }) {
+  async step({ tokenHash, dayBudget, userKeys }) {
     const cfg = readConfig(this.env);
     let rec = await this.load();
     if (!rec) return json({ error: 'not_found' }, 404);
@@ -100,8 +100,8 @@ export class BattleCore {
     if (Date.now() - rec.createdAt > cfg.maxBattleMinutes * 60000) return stopWith('max_duration_reached');
     if (real) {
       if (cfg.aiDisabled) return stopWith('ai_disabled');
-      const est = worstCaseStep(cfg, rec.config);
-      const tok = totalTokens(rec);
+      const est = worstCaseStep(cfg, serverView(rec.config));
+      const tok = totalTokens(rec, true);
       const usd = totalCost(rec).usd;
       if (tok + est.tokens > cfg.maxTokensPerBattle) return stopWith('battle_token_budget_exhausted');
       if (usd + est.usd > cfg.maxCostPerBattleUSD) return stopWith('battle_cost_budget_exhausted');
@@ -110,6 +110,7 @@ export class BattleCore {
 
     this.busy = true;
     this.lastCost = 0;
+    this.serverTokens = 0;
     this.abort = new AbortController();
     const signal = this.abort.signal;
     try {
@@ -117,11 +118,11 @@ export class BattleCore {
       const work = structuredClone(rec.state);
       startRound(work);
       const extra = { redWinDamage: work.redWinDamage };
-      const red = await decide({ role: 'red', agent: rec.config.red, observation: redObservation(work), env: this.env, cfg, signal, fetchImpl: this.fetchImpl, extra });
+      const red = await decide({ role: 'red', agent: rec.config.red, observation: redObservation(work), env: this.env, cfg, signal, fetchImpl: this.fetchImpl, extra, userKeys });
       this.account(rec, rec.config.red, red.usage, cfg);
       if (await this.wasStopped()) return this.stoppedResponse(rec);
       applyRed(work, red.proposal);
-      const blue = await decide({ role: 'blue', agent: rec.config.blue, observation: blueObservation(work), env: this.env, cfg, signal, fetchImpl: this.fetchImpl, extra });
+      const blue = await decide({ role: 'blue', agent: rec.config.blue, observation: blueObservation(work), env: this.env, cfg, signal, fetchImpl: this.fetchImpl, extra, userKeys });
       this.account(rec, rec.config.blue, blue.usage, cfg);
       if (await this.wasStopped()) return this.stoppedResponse(rec);
       const round = applyBlue(work, blue.proposal);
@@ -135,7 +136,7 @@ export class BattleCore {
       rec.status = work.finished ? 'finished' : (fresh.status === 'paused' ? 'paused' : 'running');
       await this.save(rec);
       audit('round', { battle: rec.id.slice(0, 8), round: round.round, red: round.red.action, blue: round.blue.action, redSrc: red.source, blueSrc: blue.source });
-      return json({ battle: publicRecord(rec), usageDelta: { tokens: red.usage.input + red.usage.output + blue.usage.input + blue.usage.output, usd: this.lastCost || 0 } });
+      return json({ battle: publicRecord(rec), usageDelta: { tokens: this.serverTokens || 0, usd: this.lastCost || 0 } });
     } catch (e) {
       if (e && e.kind === 'aborted') return this.stoppedResponse(rec);
       throw e;
@@ -168,12 +169,14 @@ export class BattleCore {
     const c = costUSD(cfg, agent.model, usage.input, usage.output);
     u.costUSD += c.usd;
     if (!c.known) u.costKnown = false;
+    if (agent.key === 'user') { u.userKey = true; return; } // billed to the visitor's own key, not the operator
     this.lastCost = (this.lastCost || 0) + c.usd;
+    this.serverTokens = (this.serverTokens || 0) + usage.input + usage.output;
   }
 }
 
-export function totalTokens(rec) {
-  return Object.values(rec.usage).reduce((a, u) => a + u.inputTokens + u.outputTokens, 0);
+export function totalTokens(rec, serverOnly = false) {
+  return Object.values(rec.usage).filter((u) => !(serverOnly && u.userKey)).reduce((a, u) => a + u.inputTokens + u.outputTokens, 0);
 }
 export function totalCost(rec) {
   const us = Object.values(rec.usage);
@@ -181,7 +184,7 @@ export function totalCost(rec) {
 }
 
 export function labels(config) {
-  const l = (a) => (a.provider === 'demo' ? `DEMO-${a.model} (scripted)` : a.provider === 'workers-ai' ? `open model ${a.model.split('/').pop()} (Workers AI)` : `${a.provider}:${a.model}`);
+  const l = (a) => (a.provider === 'demo' ? `DEMO-${a.model} (scripted)` : a.provider === 'workers-ai' ? `open model ${a.model.split('/').pop()} (Workers AI)` : `${a.provider}:${a.model}${a.key === 'user' ? ' (own key)' : ''}`);
   return { redLabel: l(config.red), blueLabel: l(config.blue) };
 }
 

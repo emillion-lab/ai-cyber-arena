@@ -82,6 +82,23 @@ Deploy the Worker, add secrets in Cloudflare, then in the page open **AI SETTING
 Worker URL and your access code, press **CONNECT & LOAD MODELS**. Step by step:
 [docs/deployment.md](docs/deployment.md).
 
+### Free open models (no key, no code)
+The **Free AI** card runs open-weight models on Cloudflare Workers AI through the Worker's `AI`
+binding: GPT-OSS 120B/20B, Llama 4 Scout, Llama 3.3 70B, Gemma 4 26B, Mistral Small 3.1,
+GLM 4.7 Flash and Granite 4 Micro (list in `WORKERS_AI_MODELS`, each checked live with
+`/api/admin/ai-probe`). They use Cloudflare's free daily allocation; the Worker caps free rounds per
+day (`MAX_FREE_AI_ROUNDS_PER_DAY`).
+
+### Your own API key (BYOK)
+The **Your API key** card lets any visitor play with their own Anthropic and/or OpenAI key:
+- the key is kept only in the tab's JavaScript memory (not in localStorage, gone on reload);
+- it is sent to the Worker in `X-User-Anthropic-Key` / `X-User-OpenAI-Key` headers with each
+  battle request and passed straight to the provider; it is never written to battle state or logs;
+- the battle record only says `key: "user"`; such battles need no access code and are not counted
+  against the operator's daily token/cost budget (the per-battle token cap and rate limits still apply);
+- honest caveat: the key does pass through this Worker's memory for each request. Use a key with a
+  spending limit, and revoke it after playing if you do not trust the operator.
+
 ---
 
 ## API configuration
@@ -118,6 +135,7 @@ provider's `/v1/models` endpoint; you can pin an allow-list with `ANTHROPIC_MODE
 - Daily budgets are checked before and committed after each round, so two simultaneous rounds can overshoot slightly.
 - Prompt injection is contained, not "solved": telemetry is fenced as untrusted data and every decision must match the schema, so the worst a manipulated model can do is pick a legal but bad move.
 - Provider APIs were exercised with recorded-shape fakes in tests and a live 401 path; a full live run needs your keys.
+- BYOK keys transit the Worker for each request (memory only). Visitors must trust the operator not to change the code to log them.
 
 More in [docs/security.md](docs/security.md).
 

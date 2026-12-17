@@ -1,8 +1,8 @@
 // HTTP API of the AI Cyber Arena Worker. Platform-independent so it can be tested in Node.
 
 import { ROUND_OPTIONS } from '../../shared/arena.js';
-import { readConfig, publicLimits, worstCaseStep, usesPaid, usesFreeAI } from './config.js';
-import { checkAccessCode, checkAdmin, accessConfigured, randomToken, sha256Hex, ipHash, corsHeaders, originAllowed, audit, MODEL_ID_RE, WORKERS_AI_MODEL_RE } from './security.js';
+import { readConfig, publicLimits, worstCaseStep, usesPaid, usesFreeAI, usesUserKey, serverView, PAID_PROVIDERS } from './config.js';
+import { checkAccessCode, checkAdmin, accessConfigured, randomToken, sha256Hex, ipHash, corsHeaders, originAllowed, audit, MODEL_ID_RE, WORKERS_AI_MODEL_RE, readUserKeys } from './security.js';
 import { listModels, extractWorkersAIText, workersAIUsage } from './providers.js';
 
 export const VERSION = '1.0.0';
@@ -57,7 +57,7 @@ function agentProviderAvailable(env) {
   return { anthropic: !!env.ANTHROPIC_API_KEY, openai: !!env.OPENAI_API_KEY, 'workers-ai': !!(env.AI && typeof env.AI.run === 'function'), demo: true };
 }
 
-async function validateConfig(body, cfg, env, fetchImpl) {
+async function validateConfig(body, cfg, env, fetchImpl, userKeys = {}) {
   const rounds = Number(body.rounds || 10);
   if (!ROUND_OPTIONS.includes(rounds) || rounds > cfg.maxRounds) return { error: 'invalid_rounds' };
   const seed = String(body.seed || `seed-${Date.now()}`).replace(/[^A-Za-z0-9_.:\-]/g, '').slice(0, 64) || 'seed';
@@ -68,16 +68,23 @@ async function validateConfig(body, cfg, env, fetchImpl) {
     const provider = String(a.provider || '');
     const model = String(a.model || '');
     if (!['anthropic', 'openai', 'workers-ai', 'demo'].includes(provider)) return { error: `invalid_${role}_provider` };
+    const ownKey = a.key === 'user';
+    if (ownKey && !PAID_PROVIDERS.includes(provider)) return { error: `invalid_${role}_key_mode` };
     if (provider === 'demo') {
       if (!['alpha', 'beta'].includes(model)) return { error: `invalid_${role}_demo_policy` };
+    } else if (ownKey) {
+      // bring your own key: the visitor's key must be sent with this request; any model the key can use
+      if (!userKeys[provider]) return { error: `${provider}_user_key_missing` };
+      if (!MODEL_ID_RE.test(model)) return { error: `invalid_${role}_model` };
     } else {
       if (!available[provider]) return { error: `${provider}_not_configured` };
       if (!(provider === 'workers-ai' ? WORKERS_AI_MODEL_RE : MODEL_ID_RE).test(model)) return { error: `invalid_${role}_model` };
       const allowed = await allowedModels(provider, cfg, env, fetchImpl);
       if (!allowed.includes(model)) return { error: `${role}_model_not_allowed` };
     }
-    out[role] = { provider, model };
+    out[role] = ownKey ? { provider, model, key: 'user' } : { provider, model };
   }
+  if (out.red.provider === out.blue.provider && PAID_PROVIDERS.includes(out.red.provider) && (out.red.key === 'user') !== (out.blue.key === 'user')) return { error: 'mixed_keys_same_provider' };
   out.real = out.red.provider !== 'demo' || out.blue.provider !== 'demo';
   return { value: out };
 }
@@ -147,15 +154,29 @@ export async function handle(request, env, opts = {}) {
       return respond(request, cfg, out);
     }
 
+    if (path === '/api/byok/models' && request.method === 'POST') {
+      // Lists the models the visitor's own key can use. Not cached, the key is not stored.
+      const b = await readBody(request);
+      if (b.error) return respond(request, cfg, { error: b.error }, 400);
+      const provider = String(b.value.provider || '');
+      if (!PAID_PROVIDERS.includes(provider)) return respond(request, cfg, { error: 'invalid_provider' }, 400);
+      const key = readUserKeys(request)[provider];
+      if (!key) return respond(request, cfg, { error: `${provider}_user_key_missing` }, 400);
+      const list = await listModels(provider, key, { fetchImpl });
+      audit('byok_models', { ip, provider, count: list.length });
+      if (!list.length) return respond(request, cfg, { error: 'user_key_rejected' }, 400);
+      return respond(request, cfg, { provider, models: list });
+    }
+
     if (path === '/api/battles' && request.method === 'POST') {
       const b = await readBody(request);
       if (b.error) return respond(request, cfg, { error: b.error }, 400);
-      const v = await validateConfig(b.value, cfg, env, fetchImpl);
+      const v = await validateConfig(b.value, cfg, env, fetchImpl, readUserKeys(request));
       if (v.error) return respond(request, cfg, { error: v.error }, 400);
       const config = v.value;
       if (config.real) {
         if (usesPaid(config) && !(await checkAccessCode(request, env))) { audit('access_denied', { ip }); return respond(request, cfg, { error: 'unauthorized' }, 401); }
-        const est = worstCaseStep(cfg, config);
+        const est = worstCaseStep(cfg, serverView(config));
         const chk = await (await doCall(gate(env), '/check', { newBattle: true, tokens: est.tokens, usd: est.usd, freeRound: usesFreeAI(config) })).json();
         if (!chk.ok) return respond(request, cfg, { error: chk.reason }, 429);
         await doCall(gate(env), '/commit', { newBattle: true });
@@ -165,7 +186,7 @@ export async function handle(request, env, opts = {}) {
       const token = randomToken();
       const res = await doCall(env.BATTLE.get(id), '/init', { id: battleId, config, tokenHash: await sha256Hex(token) });
       const data = await res.json();
-      audit('battle_created', { battle: battleId.slice(0, 8), ip, real: config.real, red: `${config.red.provider}:${config.red.model}`, blue: `${config.blue.provider}:${config.blue.model}`, rounds: config.rounds });
+      audit('battle_created', { battle: battleId.slice(0, 8), ip, real: config.real, red: `${config.red.provider}:${config.red.model}`, blue: `${config.blue.provider}:${config.blue.model}`, rounds: config.rounds, ownKey: usesUserKey(config) });
       return respond(request, cfg, { battleId, token, battle: data }, res.status === 200 ? 201 : res.status);
     }
 
@@ -203,10 +224,18 @@ export async function handle(request, env, opts = {}) {
         let dayBudget = null;
         if (real) {
           if (usesPaid(curData.config) && !(await checkAccessCode(request, env))) { audit('access_denied', { ip, battle: battleId.slice(0, 8) }); return respond(request, cfg, { error: 'unauthorized' }, 401); }
-          const est = worstCaseStep(cfg, curData.config);
+          const est = worstCaseStep(cfg, serverView(curData.config));
           dayBudget = await (await doCall(gate(env), '/check', { tokens: est.tokens, usd: est.usd, freeRound: free })).json();
         }
-        const r = await doCall(stub, '/step', { tokenHash, dayBudget });
+        let userKeys;
+        if (usesUserKey(curData.config)) {
+          userKeys = readUserKeys(request);
+          for (const r of ['red', 'blue']) {
+            const a = curData.config[r];
+            if (a.key === 'user' && !userKeys[a.provider]) return respond(request, cfg, { error: `${a.provider}_user_key_missing` }, 400);
+          }
+        }
+        const r = await doCall(stub, '/step', { tokenHash, dayBudget, userKeys });
         const d = await r.json();
         if (real && d.usageDelta) await doCall(gate(env), '/commit', { tokens: d.usageDelta.tokens, usd: d.usageDelta.usd, step: true, freeRound: free });
         return respond(request, cfg, d, r.status);

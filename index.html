@@ -24,10 +24,48 @@
   <div class="progress"><div id="progressBar"></div></div>
 </header>
 
-<section class="controls" aria-label="Battle controls">
+<section id="quick" class="quick" aria-label="Quick start">
+  <div class="quick-head">
+    <h2 data-i="title">Choose a battle</h2>
+    <button id="qLang" class="mini" type="button">BG</button>
+  </div>
+  <div class="cards">
+    <article class="qcard" id="cardDemo">
+      <h3 data-i="demoT">Demo</h3>
+      <p data-i="demoD">Two scripted bots, no AI. Starts instantly, works offline.</p>
+      <button id="qDemo" class="primary" type="button" data-i="start">▶ Start</button>
+    </article>
+    <article class="qcard" id="cardFree">
+      <h3 data-i="freeT">Free AI</h3>
+      <p data-i="freeD">Real open AI models (GPT-OSS vs Llama) on Cloudflare. Free daily limit.</p>
+      <div id="qCodeRow" class="qcode" hidden>
+        <input id="qCode" type="password" autocomplete="off" data-ph="codePh" placeholder="Access code">
+        <label class="qremember"><input id="qRemember" type="checkbox" checked> <span data-i="remember">Remember on this device</span></label>
+      </div>
+      <button id="qFree" class="primary" type="button" data-i="start">▶ Start</button>
+      <p id="qFreeStatus" class="qstatus"></p>
+    </article>
+    <article class="qcard" id="cardPaid">
+      <h3 data-i="paidT">Claude vs GPT</h3>
+      <p data-i="paidD">The paid models from Anthropic and OpenAI.</p>
+      <button id="qPaid" class="primary" type="button" data-i="start">▶ Start</button>
+      <p id="qPaidStatus" class="qstatus"></p>
+    </article>
+  </div>
+  <div class="ctrl-group buttons runbar">
+    <button id="btnPause" type="button" data-i="pause">PAUSE</button>
+    <button id="btnResume" type="button" data-i="resume">RESUME</button>
+    <button id="btnStop" class="danger" type="button" data-i="stop">STOP</button>
+    <button id="btnReset" type="button" data-i="new">NEW BATTLE</button>
+  </div>
+  <p id="notice" class="notice" role="status"></p>
+</section>
+
+<details id="advanced" class="controls">
+  <summary data-i="advanced">⚙ Advanced settings</summary>
   <div class="ctrl-group">
     <label>Mode
-      <select id="modePreset">
+      <select id="modePreset" autocomplete="off">
         <option value="C">C · Demo (scripted, no API keys)</option>
         <option value="A">A · Claude attacks, GPT defends</option>
         <option value="B">B · GPT attacks, Claude defends</option>
@@ -36,43 +74,36 @@
       </select>
     </label>
     <label>Red agent
-      <select id="redProvider"></select>
+      <select id="redProvider" autocomplete="off"></select>
     </label>
-    <label class="model-field">Red model <select id="redModel"></select></label>
+    <label class="model-field">Red model <select id="redModel" autocomplete="off"></select></label>
     <label>Blue agent
-      <select id="blueProvider"></select>
+      <select id="blueProvider" autocomplete="off"></select>
     </label>
-    <label class="model-field">Blue model <select id="blueModel"></select></label>
+    <label class="model-field">Blue model <select id="blueModel" autocomplete="off"></select></label>
   </div>
   <div class="ctrl-group">
     <label>Rounds
-      <select id="rounds"><option>5</option><option selected>10</option><option>20</option><option>50</option></select>
+      <select id="rounds" autocomplete="off"><option>5</option><option selected>10</option><option>20</option><option>50</option></select>
     </label>
-    <label>Seed <span class="row"><input id="seed" maxlength="64" value="cyberbank-zero-1" spellcheck="false"><button id="btnSeed" class="mini" title="Random seed">⟳</button></span></label>
-    <label>Speed <input id="speed" type="range" min="0" max="2000" step="100" value="700"><span id="speedLbl" class="hint">0.7 s</span></label>
+    <label>Seed <span class="row"><input id="seed" maxlength="64" value="cyberbank-zero-1" spellcheck="false" autocomplete="off"><button id="btnSeed" class="mini" type="button" title="Random seed">⟳</button></span></label>
+    <label>Speed <input id="speed" type="range" min="0" max="2000" step="100" value="700" autocomplete="off"><span id="speedLbl" class="hint">0.7 s</span></label>
   </div>
   <div class="ctrl-group buttons">
-    <button id="btnStart" class="primary">START BATTLE</button>
-    <button id="btnPause">PAUSE</button>
-    <button id="btnResume">RESUME</button>
-    <button id="btnStop" class="danger">STOP</button>
-    <button id="btnReset">RESET</button>
-    <button id="btnSwap">SWAP ROLES</button>
+    <button id="btnStart" class="primary" type="button">START BATTLE</button>
+    <button id="btnSwap" type="button">SWAP ROLES</button>
+    <label class="inline">Scenarios <select id="champScenarios" autocomplete="off"><option>1</option><option selected>2</option><option>3</option><option>5</option></select></label>
+    <button id="btnChamp" class="accent" type="button">CHAMPIONSHIP</button>
   </div>
   <div class="ctrl-group buttons">
-    <label class="inline">Scenarios <select id="champScenarios"><option>1</option><option selected>2</option><option>3</option><option>5</option></select></label>
-    <button id="btnChamp" class="accent">CHAMPIONSHIP</button>
-    <button id="btnJSON">EXPORT JSON</button>
-    <button id="btnCSV">EXPORT CSV</button>
-    <button id="btnReplay">VERIFY REPLAY</button>
-    <button id="btnSettings">AI SETTINGS</button>
+    <button id="btnJSON" type="button">EXPORT JSON</button>
+    <button id="btnCSV" type="button">EXPORT CSV</button>
+    <button id="btnReplay" type="button">VERIFY REPLAY</button>
+    <button id="btnSettings" type="button">AI SETTINGS</button>
   </div>
-  <p id="notice" class="notice" role="status"></p>
-</section>
-
 <section id="settings" class="settings" hidden>
   <h2>Real AI settings</h2>
-  <p class="hint">Real Claude/GPT battles run on your Cloudflare Worker. API keys live only in Worker secrets — never here. The access code is kept in memory for this tab only.</p>
+  <p class="hint">Real Claude/GPT battles run on your Cloudflare Worker. API keys live only in Worker secrets — never here. The access code stays in this browser only if you tick “Remember”.</p>
   <div class="ctrl-group">
     <label>Worker URL <input id="workerUrl" placeholder="https://ai-cyber-arena.&lt;account&gt;.workers.dev" spellcheck="false"></label>
     <label>Access code <input id="accessCode" type="password" autocomplete="off"></label>
@@ -80,6 +111,7 @@
   </div>
   <pre id="workerStatus" class="status-box">Not connected.</pre>
 </section>
+</details>
 
 <main class="arena">
   <section class="panel red-panel" aria-label="Red AI">

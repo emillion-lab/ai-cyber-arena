@@ -1,7 +1,5 @@
-== apply-patch Thu Dec 17 06:55:46 UTC 2026 ==
---- patches/01-worker.patch ---
-applied
---- patches/02-frontend.patch ---
+== apply-patch Thu Dec 17 18:00:29 UTC 2026 ==
+--- patches/03-quick-start.patch ---
 applied
 # pass 48
 # fail 0

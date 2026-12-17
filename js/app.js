@@ -7,6 +7,7 @@ const $ = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const LS_URL = 'arena.workerUrl';
 const DEFAULT_WORKER = 'https://ai-cyber-arena.mihov-emil.workers.dev';
+const LS_CODE = 'arena.accessCode'; // only if the user ticks "Remember"; grants arena use within the Worker limits, never an API key
 const LS_BATTLE = 'arena.lastBattle'; // battle id + per-battle token only (no API keys, no access code)
 
 const PROVIDERS = [
@@ -120,6 +121,7 @@ function onConfigChanged() {
 
 // ------------------------------------------------------------ buttons
 function updateButtons() {
+  if (typeof refreshCards === 'function' && document.getElementById('qDemo')) { try { refreshCards(); } catch { /* not ready */ } }
   const s = app.status;
   const busyChamp = !!(app.champ && app.champ.status === 'running');
   const hasHistory = !!(app.snap && app.snap.view && app.snap.view.history.length);
@@ -403,6 +405,7 @@ function verifyReplay() {
 function currentWorkerUrl() { return $('workerUrl').value.trim(); }
 
 async function connect() {
+  let modelsLoaded = false;
   const url = currentWorkerUrl();
   app.accessCode = $('accessCode').value;
   try { localStorage.setItem(LS_URL, url); } catch { /* storage unavailable */ }
@@ -427,15 +430,18 @@ async function connect() {
         app.models = m.data.models;
         app.defaults = m.data.defaults;
         app.models['workers-ai'] = app.models['workers-ai'] || [];
+        modelsLoaded = true;
         lines.push(`Models: Claude ${app.models.anthropic.length} · GPT ${app.models.openai.length} · Workers AI ${app.models['workers-ai'].length} (free open models)`);
       }
     } else lines.push('Enter the access code to load models.');
     box.textContent = lines.join('\n');
+    app.workerStatus = d;
     fillModels('red'); fillModels('blue');
     onConfigChanged();
   } catch (e) {
     box.textContent = e.message;
   }
+  return modelsLoaded;
 }
 
 function saveBattle(cfg) {
@@ -460,6 +466,129 @@ async function restoreBattle() {
   } catch {
     localStorage.removeItem(LS_BATTLE);
   }
+}
+
+
+// ------------------------------------------------------------ quick start (the simple path)
+const I18N = {
+  en: {
+    title: 'Choose a battle', start: '▶ Start', demoT: 'Demo', demoD: 'Two scripted bots, no AI. Starts instantly, works offline.',
+    freeT: 'Free AI', freeD: 'Real open AI models (GPT-OSS vs Llama) on Cloudflare. Free daily limit.',
+    paidT: 'Claude vs GPT', paidD: 'The paid models from Anthropic and OpenAI.',
+    remember: 'Remember on this device', codePh: 'Access code', pause: 'PAUSE', resume: 'RESUME', stop: 'STOP', new: 'NEW BATTLE',
+    advanced: '⚙ Advanced settings', needCode: 'Enter the access code once, then press Start.', wrongCode: 'Access code is wrong.',
+    checking: 'Checking the Worker…', noWorker: 'The Worker is not reachable right now. Demo still works.',
+    freeReady: 'Ready · free daily limit', paidNoKeys: 'Not available: the Claude and GPT API keys are not set on the Worker.',
+    paidOne: 'Only one key is set — use Advanced settings to play it against a bot.', paidReady: 'Ready · paid per use',
+    aiOff: 'AI calls are switched off on the Worker.', starting: 'Starting…',
+  },
+  bg: {
+    title: 'Избери битка', start: '▶ Старт', demoT: 'Демо', demoD: 'Два скриптирани бота, без AI. Тръгва веднага, работи и без интернет.',
+    freeT: 'Безплатен AI', freeD: 'Истински отворени AI модели (GPT-OSS срещу Llama) в Cloudflare. Безплатен дневен лимит.',
+    paidT: 'Claude срещу GPT', paidD: 'Платените модели на Anthropic и OpenAI.',
+    remember: 'Запомни на това устройство', codePh: 'Код за достъп', pause: 'ПАУЗА', resume: 'ПРОДЪЛЖИ', stop: 'СТОП', new: 'НОВА БИТКА',
+    advanced: '⚙ Разширени настройки', needCode: 'Въведи кода за достъп веднъж и натисни Старт.', wrongCode: 'Грешен код за достъп.',
+    checking: 'Проверявам Worker-а…', noWorker: 'Worker-ът не отговаря в момента. Демото работи.',
+    freeReady: 'Готово · безплатен дневен лимит', paidNoKeys: 'Не е налично: ключовете за Claude и GPT не са сложени в Worker-а.',
+    paidOne: 'Сложен е само единият ключ — пусни го срещу бот от Разширени настройки.', paidReady: 'Готово · плаща се на употреба',
+    aiOff: 'AI заявките са изключени в Worker-а.', starting: 'Стартирам…',
+  },
+};
+let lang = 'en';
+try { lang = localStorage.getItem('arena.lang') || ((navigator.language || '').toLowerCase().startsWith('bg') ? 'bg' : 'en'); } catch { /* ignore */ }
+const t = (k) => (I18N[lang] && I18N[lang][k]) || I18N.en[k] || k;
+
+function applyLang() {
+  document.documentElement.lang = lang;
+  for (const el of document.querySelectorAll('[data-i]')) el.textContent = t(el.dataset.i);
+  for (const el of document.querySelectorAll('[data-ph]')) el.placeholder = t(el.dataset.ph);
+  $('qLang').textContent = lang === 'bg' ? 'EN' : 'BG';
+  refreshCards();
+}
+
+function storedCode() { try { return localStorage.getItem(LS_CODE) || ''; } catch { return ''; } }
+function rememberCode(code) {
+  try { if ($('qRemember').checked && code) localStorage.setItem(LS_CODE, code); else localStorage.removeItem(LS_CODE); } catch { /* ignore */ }
+}
+
+function setCardStatus(id, text, ok) {
+  const el = $(id);
+  el.textContent = text || '';
+  el.className = `qstatus ${ok ? 'ok' : ''}`;
+}
+
+function refreshCards() {
+  const d = app.workerStatus;
+  const busy = app.status === 'running' || app.status === 'paused' || !!(app.champ && app.champ.status === 'running');
+  $('qDemo').disabled = busy;
+  if (!d) {
+    $('qFree').disabled = true; $('qPaid').disabled = true;
+    setCardStatus('qFreeStatus', app.workerChecked ? t('noWorker') : t('checking'));
+    setCardStatus('qPaidStatus', app.workerChecked ? t('noWorker') : t('checking'));
+    return;
+  }
+  const off = !d.aiEnabled;
+  $('qFree').disabled = busy || off || !d.providers['workers-ai'];
+  setCardStatus('qFreeStatus', off ? t('aiOff') : d.providers['workers-ai'] ? t('freeReady') : t('noWorker'), !off && d.providers['workers-ai']);
+  const both = d.providers.anthropic && d.providers.openai;
+  const one = d.providers.anthropic || d.providers.openai;
+  $('qPaid').disabled = busy || off || !both;
+  setCardStatus('qPaidStatus', off ? t('aiOff') : both ? t('paidReady') : one ? t('paidOne') : t('paidNoKeys'), !off && both);
+  $('cardPaid').classList.toggle('unavailable', !both);
+  $('qCodeRow').hidden = !!$('accessCode').value;
+}
+
+async function checkWorker() {
+  try {
+    const r = await new ArenaAPI(currentWorkerUrl(), '').status();
+    if (r.status === 200) app.workerStatus = r.data;
+  } catch { /* unreachable: demo only */ }
+  app.workerChecked = true;
+  refreshCards();
+}
+
+async function quickStart(preset) {
+  setNotice('');
+  if (preset !== 'C') {
+    const code = $('accessCode').value || $('qCode').value.trim();
+    if (!code) { $('qCodeRow').hidden = false; $('qCode').focus(); setNotice(t('needCode')); return; }
+    $('accessCode').value = code;
+    setNotice(t('starting'), true);
+    const ok = await connect();
+    if (!ok) {
+      $('accessCode').value = '';
+      try { localStorage.removeItem(LS_CODE); } catch { /* ignore */ }
+      $('qCodeRow').hidden = false; $('qCode').value = ''; $('qCode').focus();
+      setNotice(t('wrongCode'));
+      return;
+    }
+    rememberCode(code);
+  }
+  if (app.status === 'finished') { app.runner = null; app.snap = null; app.status = 'idle'; }
+  applyPreset(preset);
+  await startBattle();
+  if (app.status === 'running') {
+    const target = document.querySelector('.center-panel');
+    if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  refreshCards();
+}
+
+function initQuickStart() {
+  const code = storedCode();
+  if (code) { $('accessCode').value = code; $('qCode').value = code; }
+  $('qDemo').addEventListener('click', () => quickStart('C'));
+  $('qFree').addEventListener('click', () => quickStart('D'));
+  $('qPaid').addEventListener('click', () => quickStart('A'));
+  $('qCode').addEventListener('keydown', (e) => { if (e.key === 'Enter') quickStart('D'); });
+  $('qRemember').addEventListener('change', () => { if (!$('qRemember').checked) rememberCode(''); });
+  $('qLang').addEventListener('click', () => {
+    lang = lang === 'bg' ? 'en' : 'bg';
+    try { localStorage.setItem('arena.lang', lang); } catch { /* ignore */ }
+    applyLang();
+  });
+  applyLang();
+  checkWorker().then(() => { if ($('accessCode').value) connect().then(refreshCards); });
 }
 
 // ------------------------------------------------------------ init
@@ -497,6 +626,7 @@ function init() {
   $('btnSettings').addEventListener('click', () => { $('settings').hidden = !$('settings').hidden; });
   $('btnConnect').addEventListener('click', connect);
   onConfigChanged();
+  initQuickStart();
   restoreBattle();
 }
 

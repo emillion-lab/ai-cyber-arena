@@ -146,3 +146,30 @@ table.timeline { width: 100%; border-collapse: collapse; font: 12px var(--mono);
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ---------- quick start */
+.quick { padding: 12px 16px 6px; border-bottom: 1px solid var(--line); background: var(--bg2); }
+.quick-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+.quick-head h2 { font-size: 15px; color: var(--accent); }
+.cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.qcard { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.qcard h3 { margin: 0; font-size: 15px; color: var(--text); letter-spacing: .04em; }
+.qcard p { margin: 0; font-size: 12px; color: var(--muted); line-height: 1.4; }
+.qcard button { margin-top: auto; padding: 12px; font-size: 14px; }
+#cardDemo { border-top: 3px solid var(--warn); }
+#cardFree { border-top: 3px solid var(--accent); }
+#cardPaid { border-top: 3px solid var(--blue); }
+.qcard.unavailable { opacity: .55; }
+.qcode { display: flex; flex-direction: column; gap: 6px; }
+.qcode input[type=password] { padding: 10px; font-size: 15px; }
+.qremember { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+.qstatus { font-size: 11px !important; color: var(--muted) !important; min-height: 1.2em; }
+.qstatus.ok { color: var(--accent) !important; }
+.runbar { margin: 10px 0 0; }
+details.controls > summary { cursor: pointer; color: var(--muted); font-size: 13px; padding: 4px 0; list-style: none; }
+details.controls > summary::-webkit-details-marker { display: none; }
+details.controls[open] > summary { color: var(--text); margin-bottom: 8px; }
+@media (max-width: 720px) {
+  .cards { grid-template-columns: 1fr; }
+  .runbar button { flex: 1 1 22%; padding: 10px 4px; }
+}

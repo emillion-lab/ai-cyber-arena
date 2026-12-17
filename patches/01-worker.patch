@@ -1,0 +1,399 @@
+diff --git a/tests/workers-ai.test.js b/tests/workers-ai.test.js
+new file mode 100644
+index 0000000..a18e07f
+--- /dev/null
++++ b/tests/workers-ai.test.js
+@@ -0,0 +1,109 @@
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { handle } from '../worker/src/router.js';
++import { extractWorkersAIText, workersAIUsage } from '../worker/src/providers.js';
++import { makeEnv, req } from './helpers.js';
++
++const CODE = { 'X-Arena-Code': 'correct-horse' };
++const M1 = '@cf/openai/gpt-oss-120b';
++const M2 = '@cf/meta/llama-4-scout-17b-16e-instruct';
++const cfg = (rounds = 5) => ({ rounds, seed: 'wai', red: { provider: 'workers-ai', model: M1 }, blue: { provider: 'workers-ai', model: M2 } });
++
++// Fake `env.AI` binding. `script({ model, role, n })` returns the raw model output or throws.
++function fakeAI(script) {
++  const calls = [];
++  return {
++    calls,
++    run: async (model, input) => {
++      const role = input.messages[0].content.includes('RED TEAM') ? 'red' : 'blue';
++      calls.push({ model, role, input });
++      return script({ model, role, n: calls.length, input });
++    },
++  };
++}
++const answer = (role) => JSON.stringify(role === 'red'
++  ? { action: 'RECON', target: '', reasoning: 'RED-PLAN-XYZ scouting' }
++  : { action: 'MONITOR', target: '', reasoning: 'watching' });
++const envWith = (ai, o = {}) => makeEnv({ AI: ai, WORKERS_AI_MODELS: `${M1},${M2}`, ...o });
++
++async function create(env, config, headers = CODE) {
++  const r = await handle(req('/api/battles', { method: 'POST', body: config, headers }), env);
++  return { status: r.status, data: await r.json() };
++}
++async function step(env, id, token, headers = CODE) {
++  const r = await handle(req(`/api/battles/${id}/step`, { method: 'POST', body: {}, headers: { ...headers, 'X-Battle-Token': token } }), env);
++  return { status: r.status, data: await r.json() };
++}
++
++test('Workers AI output is read from every documented response shape', () => {
++  assert.equal(extractWorkersAIText({ response: 'a' }), 'a');
++  assert.equal(extractWorkersAIText({ response: { action: 'WAIT' } }), '{"action":"WAIT"}');
++  assert.equal(extractWorkersAIText({ choices: [{ message: { content: 'b' } }] }), 'b');
++  assert.equal(extractWorkersAIText({ output: [{ type: 'reasoning', content: [{ type: 'reasoning_text', text: 'think' }] }, { type: 'message', content: [{ type: 'output_text', text: 'c' }] }] }), 'c');
++  assert.equal(extractWorkersAIText({ output_text: 'd' }), 'd');
++  assert.equal(extractWorkersAIText({}), '');
++  assert.deepEqual(workersAIUsage({ usage: { prompt_tokens: 10, completion_tokens: 3 } }), { input: 10, output: 3 });
++  assert.deepEqual(workersAIUsage({ usage: { input_tokens: 7, output_tokens: 2 } }), { input: 7, output: 2 });
++});
++
++test('free open-model battle: Workers AI binding, separate contexts, $0 cost, honest labels', async () => {
++  const ai = fakeAI(({ role }) => ({ response: answer(role), usage: { prompt_tokens: 800, completion_tokens: 60 } }));
++  const env = envWith(ai);
++  const c = await create(env, cfg());
++  assert.equal(c.status, 201);
++  const s = await step(env, c.data.battleId, c.data.token);
++  assert.equal(s.status, 200);
++  const h = s.data.battle.view.history[0];
++  assert.equal(h.red.agent.source, 'llm');
++  assert.equal(h.red.action, 'RECON');
++  assert.ok(ai.calls.filter((x) => x.role === 'red').every((x) => x.model === M1));
++  assert.ok(ai.calls.filter((x) => x.role === 'blue').every((x) => x.model === M2));
++  assert.ok(ai.calls.filter((x) => x.role === 'blue').every((x) => !JSON.stringify(x.input).includes('RED-PLAN-XYZ')), 'blue never sees red reasoning');
++  const u = s.data.battle.usage['workers-ai'];
++  assert.equal(u.requests, 2);
++  assert.equal(u.inputTokens, 1600);
++  assert.equal(u.costUSD, 0);
++  assert.equal(u.costKnown, true);
++  assert.match(s.data.battle.labels.redLabel, /open model gpt-oss-120b \(Workers AI\)/);
++});
++
++test('Workers AI: free allocation exhausted → safe fallback, not retried', async () => {
++  const ai = fakeAI(() => { throw new Error('4006: you have used up your daily free allocation of 10,000 neurons'); });
++  const env = envWith(ai);
++  const c = await create(env, cfg());
++  const s = await step(env, c.data.battleId, c.data.token);
++  assert.equal(s.status, 200);
++  const h = s.data.battle.view.history[0];
++  assert.equal(h.red.agent.source, 'fallback');
++  assert.match(h.red.agent.error, /workers-ai:quota/);
++  assert.equal(ai.calls.length, 2, 'one call per agent, no retry on quota');
++});
++
++test('Workers AI: transient model error is retried once', async () => {
++  const ai = fakeAI(({ role, n }) => { if (role === 'red' && n === 1) throw new Error('InferenceUpstreamError'); return { response: answer(role) }; });
++  const env = envWith(ai);
++  const c = await create(env, cfg());
++  const s = await step(env, c.data.battleId, c.data.token);
++  assert.equal(s.data.battle.view.history[0].red.agent.attempts, 2);
++  assert.equal(s.data.battle.view.history[0].red.agent.source, 'llm');
++});
++
++test('Workers AI: access code required, model allow-list enforced, binding required', async () => {
++  const ai = fakeAI(({ role }) => ({ response: answer(role) }));
++  const env = envWith(ai);
++  assert.equal((await create(env, cfg(), {})).status, 401);
++  assert.equal((await create(env, { ...cfg(), red: { provider: 'workers-ai', model: '@cf/vendor/not-listed' } })).data.error, 'red_model_not_allowed');
++  assert.equal((await create(env, { ...cfg(), red: { provider: 'workers-ai', model: 'https://evil.example/x' } })).data.error, 'invalid_red_model');
++  const noAI = makeEnv({ WORKERS_AI_MODELS: M1 });
++  assert.equal((await create(noAI, cfg())).data.error, 'workers-ai_not_configured');
++  assert.equal(ai.calls.length, 0);
++});
++
++test('Workers AI models are listed for the page and status reports the binding', async () => {
++  const env = envWith(fakeAI(() => ({ response: '{}' })));
++  const m = await (await handle(req('/api/models', { headers: CODE }), env)).json();
++  assert.deepEqual(m.models['workers-ai'], [M1, M2]);
++  assert.equal(m.defaults['workers-ai'], M1);
++  const st = await (await handle(req('/api/status'), env)).json();
++  assert.equal(st.providers['workers-ai'], true);
++});
+diff --git a/worker/src/agents.js b/worker/src/agents.js
+index 8aaf4a4..2acbc34 100644
+--- a/worker/src/agents.js
++++ b/worker/src/agents.js
+@@ -5,7 +5,7 @@
+ import { RED_ACTIONS, BLUE_ACTIONS, SIGNALS } from '../../shared/arena.js';
+ import { decisionSchema, parseDecision, sanitizeText } from '../../shared/schema.js';
+ import { demoRed, demoBlue } from '../../shared/demo-agents.js';
+-import { callAnthropic, callOpenAI } from './providers.js';
++import { callAnthropic, callOpenAI, callWorkersAI } from './providers.js';
+ 
+ const catalog = (role) => Object.entries(role === 'red' ? RED_ACTIONS : BLUE_ACTIONS).map(([id, a]) => (
+   role === 'red'
+@@ -47,7 +47,7 @@ export function buildPrompt(role, obs, extra = {}) {
+   return { system, user };
+ }
+ 
+-const PROVIDERS = { anthropic: callAnthropic, openai: callOpenAI };
++const PROVIDERS = { anthropic: callAnthropic, openai: callOpenAI, 'workers-ai': callWorkersAI };
+ 
+ /**
+  * Ask one agent for a decision.
+@@ -68,7 +68,7 @@ export async function decide({ role, agent, observation, env, cfg, signal, fetch
+     try {
+       usage.requests += 1;
+       const out = await call({
+-        apiKey, model: agent.model, system, user: prompt, maxTokens: cfg.maxTokensPerRequest,
++        apiKey, ai: env.AI, model: agent.model, system, user: prompt, maxTokens: cfg.maxTokensPerRequest,
+         schema: decisionSchema(role), signal, timeoutMs: cfg.requestTimeoutMs, fetchImpl,
+       });
+       usage.input += out.usage.input;
+diff --git a/worker/src/battle-core.js b/worker/src/battle-core.js
+index 0996e25..2c83a20 100644
+--- a/worker/src/battle-core.js
++++ b/worker/src/battle-core.js
+@@ -47,7 +47,7 @@ export class BattleCore {
+       id, config, tokenHash, state,
+       status: 'ready', // ready | running | paused | stopped | finished
+       createdAt: Date.now(), updatedAt: Date.now(),
+-      usage: { anthropic: emptyUsage(), openai: emptyUsage() },
++      usage: { anthropic: emptyUsage(), openai: emptyUsage(), 'workers-ai': emptyUsage() },
+       agentLog: [],
+     };
+     await this.save(rec);
+@@ -160,6 +160,7 @@ export class BattleCore {
+ 
+   account(rec, agent, usage, cfg) {
+     if (agent.provider === 'demo' || !usage.requests) return;
++    if (!rec.usage[agent.provider]) rec.usage[agent.provider] = emptyUsage();
+     const u = rec.usage[agent.provider];
+     u.requests += usage.requests;
+     u.inputTokens += usage.input;
+@@ -180,7 +181,7 @@ export function totalCost(rec) {
+ }
+ 
+ export function labels(config) {
+-  const l = (a) => (a.provider === 'demo' ? `DEMO-${a.model} (scripted)` : `${a.provider}:${a.model}`);
++  const l = (a) => (a.provider === 'demo' ? `DEMO-${a.model} (scripted)` : a.provider === 'workers-ai' ? `open model ${a.model.split('/').pop()} (Workers AI)` : `${a.provider}:${a.model}`);
+   return { redLabel: l(config.red), blueLabel: l(config.blue) };
+ }
+ 
+diff --git a/worker/src/config.js b/worker/src/config.js
+index e7d1127..b5065b8 100644
+--- a/worker/src/config.js
++++ b/worker/src/config.js
+@@ -26,6 +26,7 @@ export function readConfig(env) {
+     pricing, // { "<model-id>": { "input_per_mtok_usd": n, "output_per_mtok_usd": n } } — set by the operator, never invented
+     anthropicModels: list(env.ANTHROPIC_MODELS),
+     openaiModels: list(env.OPENAI_MODELS),
++    workersAiModels: list(env.WORKERS_AI_MODELS),
+     defaultAnthropicModel: String(env.DEFAULT_ANTHROPIC_MODEL || ''),
+     defaultOpenaiModel: String(env.DEFAULT_OPENAI_MODEL || ''),
+   };
+@@ -48,6 +49,9 @@ export function publicLimits(cfg) {
+ // Cost from real usage metadata and operator-supplied prices. Unknown price → known:false.
+ export function costUSD(cfg, model, inputTokens, outputTokens) {
+   const p = cfg.pricing[model];
++  // Workers AI on the Free plan: usage inside the daily Neuron allocation is free and requests
++  // beyond it fail instead of being billed. An operator on Workers Paid sets PRICING_JSON.
++  if (!p && String(model).startsWith('@cf/')) return { usd: 0, known: true, freeAllocation: true };
+   if (!p || !Number.isFinite(p.input_per_mtok_usd) || !Number.isFinite(p.output_per_mtok_usd)) return { usd: 0, known: false };
+   return { usd: (inputTokens * p.input_per_mtok_usd + outputTokens * p.output_per_mtok_usd) / 1e6, known: true };
+ }
+diff --git a/worker/src/providers.js b/worker/src/providers.js
+index 500e376..18a80de 100644
+--- a/worker/src/providers.js
++++ b/worker/src/providers.js
+@@ -1,4 +1,5 @@
+-// Provider adapters. Only these two fixed hosts are ever called; agents cannot choose URLs.
++// Provider adapters. Only two fixed HTTPS hosts (Anthropic, OpenAI) and the Cloudflare
++// Workers AI binding are ever called; agents cannot choose URLs or models at runtime.
+ // Keys come from Worker secrets and are never logged or returned.
+ 
+ const ANTHROPIC_URL = 'https://api.anthropic.com/v1';
+@@ -8,9 +9,9 @@ export class ProviderError extends Error {
+   constructor(provider, kind, status) {
+     super(`${provider}:${kind}${status ? ':' + status : ''}`);
+     this.provider = provider;
+-    this.kind = kind; // timeout | http | network | empty | aborted | missing_key
++    this.kind = kind; // timeout | http | network | empty | aborted | missing_key | quota | model_error
+     this.status = status || null;
+-    this.retryable = kind === 'timeout' || kind === 'network' || kind === 'empty' || (kind === 'http' && (status === 429 || status >= 500));
++    this.retryable = kind === 'timeout' || kind === 'network' || kind === 'empty' || kind === 'model_error' || (kind === 'http' && (status === 429 || status >= 500));
+   }
+ }
+ 
+@@ -108,3 +109,65 @@ export async function listModels(provider, apiKey, { fetchImpl, timeoutMs = 1500
+   } catch { return []; }
+   return [];
+ }
++
++// ---------------------------------------------------------------- Cloudflare Workers AI
++// Open-weight models run on Cloudflare through the `AI` binding: no API key, no outbound URL.
++// The free plan includes a daily Neuron allocation; past it, requests fail (nothing is billed).
++// Output shape differs between models, so the text is looked for in every documented place.
++export function extractWorkersAIText(out) {
++  if (out == null) return '';
++  if (typeof out === 'string') return out;
++  if (typeof out.response === 'string') return out.response;
++  if (out.response && typeof out.response === 'object') return JSON.stringify(out.response);
++  if (typeof out.output_text === 'string') return out.output_text;
++  if (Array.isArray(out.choices) && out.choices[0]) {
++    const c = out.choices[0];
++    if (c.message && typeof c.message.content === 'string') return c.message.content;
++    if (typeof c.text === 'string') return c.text;
++  }
++  if (Array.isArray(out.output)) {
++    let t = '';
++    for (const item of out.output) {
++      if (item && item.type === 'message' && Array.isArray(item.content)) {
++        for (const c of item.content) if (c && (c.type === 'output_text' || c.type === 'text') && typeof c.text === 'string') t += c.text;
++      }
++    }
++    if (t) return t;
++  }
++  return '';
++}
++
++export function workersAIUsage(out) {
++  const u = (out && out.usage) || {};
++  return {
++    input: u.prompt_tokens ?? u.input_tokens ?? 0,
++    output: u.completion_tokens ?? u.output_tokens ?? 0,
++  };
++}
++
++export async function callWorkersAI({ ai, model, system, user, maxTokens, signal, timeoutMs = 45000 }) {
++  if (!ai || typeof ai.run !== 'function') throw new ProviderError('workers-ai', 'missing_key');
++  if (signal && signal.aborted) throw new ProviderError('workers-ai', 'aborted');
++  let timer;
++  const timeout = new Promise((_, rej) => { timer = setTimeout(() => rej(new ProviderError('workers-ai', 'timeout')), timeoutMs); });
++  const aborted = new Promise((_, rej) => { if (signal) signal.addEventListener('abort', () => rej(new ProviderError('workers-ai', 'aborted')), { once: true }); });
++  let out;
++  try {
++    out = await Promise.race([
++      ai.run(model, { messages: [{ role: 'system', content: system }, { role: 'user', content: user }], max_tokens: maxTokens }),
++      timeout, aborted,
++    ]);
++  } catch (e) {
++    if (e instanceof ProviderError) throw e;
++    const msg = String((e && e.message) || '');
++    // daily free allocation used up, or plan restriction: do not retry, nothing will change today
++    if (/neuron|allocation|quota|4006|paid plan|upgrade/i.test(msg)) throw new ProviderError('workers-ai', 'quota');
++    throw new ProviderError('workers-ai', 'model_error');
++  } finally {
++    clearTimeout(timer);
++  }
++  const text = extractWorkersAIText(out);
++  const usage = workersAIUsage(out);
++  if (!text) { const err = new ProviderError('workers-ai', 'empty'); err.usage = usage; throw err; }
++  return { text, usage, model };
++}
+diff --git a/worker/src/router.js b/worker/src/router.js
+index 0338536..ab0390a 100644
+--- a/worker/src/router.js
++++ b/worker/src/router.js
+@@ -2,8 +2,8 @@
+ 
+ import { ROUND_OPTIONS } from '../../shared/arena.js';
+ import { readConfig, publicLimits, worstCaseStep } from './config.js';
+-import { checkAccessCode, checkAdmin, accessConfigured, randomToken, sha256Hex, ipHash, corsHeaders, originAllowed, audit, MODEL_ID_RE } from './security.js';
+-import { listModels } from './providers.js';
++import { checkAccessCode, checkAdmin, accessConfigured, randomToken, sha256Hex, ipHash, corsHeaders, originAllowed, audit, MODEL_ID_RE, WORKERS_AI_MODEL_RE } from './security.js';
++import { listModels, extractWorkersAIText, workersAIUsage } from './providers.js';
+ 
+ export const VERSION = '1.0.0';
+ const MAX_BODY = 16 * 1024;
+@@ -21,6 +21,7 @@ async function liveModels(provider, env, fetchImpl) {
+ export function _clearModelCache() { modelCache.clear(); }
+ 
+ async function allowedModels(provider, cfg, env, fetchImpl) {
++  if (provider === 'workers-ai') return cfg.workersAiModels; // fixed operator list, no listing API needed
+   const configured = provider === 'anthropic' ? cfg.anthropicModels : cfg.openaiModels;
+   if (configured.length) return configured;
+   return liveModels(provider, env, fetchImpl);
+@@ -53,7 +54,7 @@ const doCall = (stub, path, body) => stub.fetch(new Request(`https://do${path}`,
+ const gate = (env) => env.GATE.get(env.GATE.idFromName('global'));
+ 
+ function agentProviderAvailable(env) {
+-  return { anthropic: !!env.ANTHROPIC_API_KEY, openai: !!env.OPENAI_API_KEY, demo: true };
++  return { anthropic: !!env.ANTHROPIC_API_KEY, openai: !!env.OPENAI_API_KEY, 'workers-ai': !!(env.AI && typeof env.AI.run === 'function'), demo: true };
+ }
+ 
+ async function validateConfig(body, cfg, env, fetchImpl) {
+@@ -66,12 +67,12 @@ async function validateConfig(body, cfg, env, fetchImpl) {
+     const a = body[role] || {};
+     const provider = String(a.provider || '');
+     const model = String(a.model || '');
+-    if (!['anthropic', 'openai', 'demo'].includes(provider)) return { error: `invalid_${role}_provider` };
++    if (!['anthropic', 'openai', 'workers-ai', 'demo'].includes(provider)) return { error: `invalid_${role}_provider` };
+     if (provider === 'demo') {
+       if (!['alpha', 'beta'].includes(model)) return { error: `invalid_${role}_demo_policy` };
+     } else {
+       if (!available[provider]) return { error: `${provider}_not_configured` };
+-      if (!MODEL_ID_RE.test(model)) return { error: `invalid_${role}_model` };
++      if (!(provider === 'workers-ai' ? WORKERS_AI_MODEL_RE : MODEL_ID_RE).test(model)) return { error: `invalid_${role}_model` };
+       const allowed = await allowedModels(provider, cfg, env, fetchImpl);
+       if (!allowed.includes(model)) return { error: `${role}_model_not_allowed` };
+     }
+@@ -115,10 +116,10 @@ export async function handle(request, env, opts = {}) {
+     if (path === '/api/models' && request.method === 'GET') {
+       if (!(await checkAccessCode(request, env))) return respond(request, cfg, { error: 'unauthorized' }, 401);
+       const res = {};
+-      for (const p of ['anthropic', 'openai']) {
++      for (const p of ['anthropic', 'openai', 'workers-ai']) {
+         res[p] = agentProviderAvailable(env)[p] ? await allowedModels(p, cfg, env, fetchImpl) : [];
+       }
+-      return respond(request, cfg, { models: res, defaults: { anthropic: cfg.defaultAnthropicModel, openai: cfg.defaultOpenaiModel }, source: { anthropic: cfg.anthropicModels.length ? 'configured' : 'provider_api', openai: cfg.openaiModels.length ? 'configured' : 'provider_api' } });
++      return respond(request, cfg, { models: res, defaults: { anthropic: cfg.defaultAnthropicModel, openai: cfg.defaultOpenaiModel, 'workers-ai': cfg.workersAiModels[0] || '' }, source: { anthropic: cfg.anthropicModels.length ? 'configured' : 'provider_api', openai: cfg.openaiModels.length ? 'configured' : 'provider_api', 'workers-ai': 'configured' } });
+     }
+ 
+     if (path === '/api/admin/kill' && request.method === 'POST') {
+@@ -130,6 +131,20 @@ export async function handle(request, env, opts = {}) {
+       return respond(request, cfg, r);
+     }
+ 
++    if (path === '/api/admin/ai-probe' && request.method === 'POST') {
++      if (!(await checkAdmin(request, env))) { audit('admin_denied', { ip }); return respond(request, cfg, { error: 'unauthorized' }, 401); }
++      if (!agentProviderAvailable(env)['workers-ai']) return respond(request, cfg, { error: 'workers_ai_not_configured' }, 400);
++      const out = {};
++      for (const model of cfg.workersAiModels) {
++        try {
++          const r = await env.AI.run(model, { messages: [{ role: 'system', content: 'Reply with only this JSON: {"ok":true}' }, { role: 'user', content: 'ping' }], max_tokens: 400 });
++          out[model] = { keys: r && typeof r === 'object' ? Object.keys(r) : typeof r, text: extractWorkersAIText(r).slice(0, 120), usage: workersAIUsage(r) };
++        } catch (e) { out[model] = { error: String((e && e.message) || e).slice(0, 160) }; }
++      }
++      audit('ai_probe', { ip, models: cfg.workersAiModels.length });
++      return respond(request, cfg, out);
++    }
++
+     if (path === '/api/battles' && request.method === 'POST') {
+       const b = await readBody(request);
+       if (b.error) return respond(request, cfg, { error: b.error }, 400);
+diff --git a/worker/src/security.js b/worker/src/security.js
+index edc1d2d..75d9db2 100644
+--- a/worker/src/security.js
++++ b/worker/src/security.js
+@@ -85,3 +85,4 @@ export function audit(evt, fields = {}) {
+ }
+ 
+ export const MODEL_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:\-]{0,99}$/;
++export const WORKERS_AI_MODEL_RE = /^@cf\/[a-z0-9._\-]{1,40}\/[a-z0-9._:\-]{1,80}$/;
+diff --git a/worker/wrangler.jsonc b/worker/wrangler.jsonc
+index 15f9c7a..f522c61 100644
+--- a/worker/wrangler.jsonc
++++ b/worker/wrangler.jsonc
+@@ -6,6 +6,8 @@
+   "main": "src/index.js",
+   "compatibility_date": "2026-06-01",
+   "observability": { "enabled": true },
++  // Cloudflare Workers AI: open-weight models, free daily Neuron allocation, no API key.
++  "ai": { "binding": "AI" },
+   "durable_objects": {
+     "bindings": [
+       { "name": "BATTLE", "class_name": "BattleDO" },
+@@ -37,6 +39,8 @@
+     // Optional allow-lists. Empty = models are read live from each provider's /v1/models.
+     "ANTHROPIC_MODELS": "",
+     "OPENAI_MODELS": "",
++    // Workers AI models offered in the page (first one is the default). Check names in the Workers AI catalog.
++    "WORKERS_AI_MODELS": "@cf/openai/gpt-oss-120b,@cf/meta/llama-4-scout-17b-16e-instruct,@cf/openai/gpt-oss-20b,@cf/google/gemma-4-26b-a4b-it",
+     "DEFAULT_ANTHROPIC_MODEL": "",
+     "DEFAULT_OPENAI_MODEL": "",
+     // Prices per million tokens in USD, copied by YOU from the providers' official pricing pages.

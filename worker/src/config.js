@@ -26,6 +26,7 @@ export function readConfig(env) {
     pricing, // { "<model-id>": { "input_per_mtok_usd": n, "output_per_mtok_usd": n } } — set by the operator, never invented
     anthropicModels: list(env.ANTHROPIC_MODELS),
     openaiModels: list(env.OPENAI_MODELS),
+    workersAiModels: list(env.WORKERS_AI_MODELS),
     defaultAnthropicModel: String(env.DEFAULT_ANTHROPIC_MODEL || ''),
     defaultOpenaiModel: String(env.DEFAULT_OPENAI_MODEL || ''),
   };
@@ -48,6 +49,9 @@ export function publicLimits(cfg) {
 // Cost from real usage metadata and operator-supplied prices. Unknown price → known:false.
 export function costUSD(cfg, model, inputTokens, outputTokens) {
   const p = cfg.pricing[model];
+  // Workers AI on the Free plan: usage inside the daily Neuron allocation is free and requests
+  // beyond it fail instead of being billed. An operator on Workers Paid sets PRICING_JSON.
+  if (!p && String(model).startsWith('@cf/')) return { usd: 0, known: true, freeAllocation: true };
   if (!p || !Number.isFinite(p.input_per_mtok_usd) || !Number.isFinite(p.output_per_mtok_usd)) return { usd: 0, known: false };
   return { usd: (inputTokens * p.input_per_mtok_usd + outputTokens * p.output_per_mtok_usd) / 1e6, known: true };
 }

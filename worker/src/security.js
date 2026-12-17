@@ -85,3 +85,4 @@ export function audit(evt, fields = {}) {
 }
 
 export const MODEL_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:\-]{0,99}$/;
+export const WORKERS_AI_MODEL_RE = /^@cf\/[a-z0-9._\-]{1,40}\/[a-z0-9._:\-]{1,80}$/;

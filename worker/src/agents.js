@@ -5,7 +5,7 @@
 import { RED_ACTIONS, BLUE_ACTIONS, SIGNALS } from '../../shared/arena.js';
 import { decisionSchema, parseDecision, sanitizeText } from '../../shared/schema.js';
 import { demoRed, demoBlue } from '../../shared/demo-agents.js';
-import { callAnthropic, callOpenAI } from './providers.js';
+import { callAnthropic, callOpenAI, callWorkersAI } from './providers.js';
 
 const catalog = (role) => Object.entries(role === 'red' ? RED_ACTIONS : BLUE_ACTIONS).map(([id, a]) => (
   role === 'red'
@@ -47,7 +47,7 @@ export function buildPrompt(role, obs, extra = {}) {
   return { system, user };
 }
 
-const PROVIDERS = { anthropic: callAnthropic, openai: callOpenAI };
+const PROVIDERS = { anthropic: callAnthropic, openai: callOpenAI, 'workers-ai': callWorkersAI };
 
 /**
  * Ask one agent for a decision.
@@ -68,7 +68,7 @@ export async function decide({ role, agent, observation, env, cfg, signal, fetch
     try {
       usage.requests += 1;
       const out = await call({
-        apiKey, model: agent.model, system, user: prompt, maxTokens: cfg.maxTokensPerRequest,
+        apiKey, ai: env.AI, model: agent.model, system, user: prompt, maxTokens: cfg.maxTokensPerRequest,
         schema: decisionSchema(role), signal, timeoutMs: cfg.requestTimeoutMs, fetchImpl,
       });
       usage.input += out.usage.input;

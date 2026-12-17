@@ -1,4 +1,5 @@
-// Provider adapters. Only these two fixed hosts are ever called; agents cannot choose URLs.
+// Provider adapters. Only two fixed HTTPS hosts (Anthropic, OpenAI) and the Cloudflare
+// Workers AI binding are ever called; agents cannot choose URLs or models at runtime.
 // Keys come from Worker secrets and are never logged or returned.
 
 const ANTHROPIC_URL = 'https://api.anthropic.com/v1';
@@ -8,9 +9,9 @@ export class ProviderError extends Error {
   constructor(provider, kind, status) {
     super(`${provider}:${kind}${status ? ':' + status : ''}`);
     this.provider = provider;
-    this.kind = kind; // timeout | http | network | empty | aborted | missing_key
+    this.kind = kind; // timeout | http | network | empty | aborted | missing_key | quota | model_error
     this.status = status || null;
-    this.retryable = kind === 'timeout' || kind === 'network' || kind === 'empty' || (kind === 'http' && (status === 429 || status >= 500));
+    this.retryable = kind === 'timeout' || kind === 'network' || kind === 'empty' || kind === 'model_error' || (kind === 'http' && (status === 429 || status >= 500));
   }
 }
 
@@ -107,4 +108,66 @@ export async function listModels(provider, apiKey, { fetchImpl, timeoutMs = 1500
     }
   } catch { return []; }
   return [];
+}
+
+// ---------------------------------------------------------------- Cloudflare Workers AI
+// Open-weight models run on Cloudflare through the `AI` binding: no API key, no outbound URL.
+// The free plan includes a daily Neuron allocation; past it, requests fail (nothing is billed).
+// Output shape differs between models, so the text is looked for in every documented place.
+export function extractWorkersAIText(out) {
+  if (out == null) return '';
+  if (typeof out === 'string') return out;
+  if (typeof out.response === 'string') return out.response;
+  if (out.response && typeof out.response === 'object') return JSON.stringify(out.response);
+  if (typeof out.output_text === 'string') return out.output_text;
+  if (Array.isArray(out.choices) && out.choices[0]) {
+    const c = out.choices[0];
+    if (c.message && typeof c.message.content === 'string') return c.message.content;
+    if (typeof c.text === 'string') return c.text;
+  }
+  if (Array.isArray(out.output)) {
+    let t = '';
+    for (const item of out.output) {
+      if (item && item.type === 'message' && Array.isArray(item.content)) {
+        for (const c of item.content) if (c && (c.type === 'output_text' || c.type === 'text') && typeof c.text === 'string') t += c.text;
+      }
+    }
+    if (t) return t;
+  }
+  return '';
+}
+
+export function workersAIUsage(out) {
+  const u = (out && out.usage) || {};
+  return {
+    input: u.prompt_tokens ?? u.input_tokens ?? 0,
+    output: u.completion_tokens ?? u.output_tokens ?? 0,
+  };
+}
+
+export async function callWorkersAI({ ai, model, system, user, maxTokens, signal, timeoutMs = 45000 }) {
+  if (!ai || typeof ai.run !== 'function') throw new ProviderError('workers-ai', 'missing_key');
+  if (signal && signal.aborted) throw new ProviderError('workers-ai', 'aborted');
+  let timer;
+  const timeout = new Promise((_, rej) => { timer = setTimeout(() => rej(new ProviderError('workers-ai', 'timeout')), timeoutMs); });
+  const aborted = new Promise((_, rej) => { if (signal) signal.addEventListener('abort', () => rej(new ProviderError('workers-ai', 'aborted')), { once: true }); });
+  let out;
+  try {
+    out = await Promise.race([
+      ai.run(model, { messages: [{ role: 'system', content: system }, { role: 'user', content: user }], max_tokens: maxTokens }),
+      timeout, aborted,
+    ]);
+  } catch (e) {
+    if (e instanceof ProviderError) throw e;
+    const msg = String((e && e.message) || '');
+    // daily free allocation used up, or plan restriction: do not retry, nothing will change today
+    if (/neuron|allocation|quota|4006|paid plan|upgrade/i.test(msg)) throw new ProviderError('workers-ai', 'quota');
+    throw new ProviderError('workers-ai', 'model_error');
+  } finally {
+    clearTimeout(timer);
+  }
+  const text = extractWorkersAIText(out);
+  const usage = workersAIUsage(out);
+  if (!text) { const err = new ProviderError('workers-ai', 'empty'); err.usage = usage; throw err; }
+  return { text, usage, model };
 }

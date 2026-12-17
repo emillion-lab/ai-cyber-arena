@@ -2,8 +2,8 @@
 
 import { ROUND_OPTIONS } from '../../shared/arena.js';
 import { readConfig, publicLimits, worstCaseStep } from './config.js';
-import { checkAccessCode, checkAdmin, accessConfigured, randomToken, sha256Hex, ipHash, corsHeaders, originAllowed, audit, MODEL_ID_RE } from './security.js';
-import { listModels } from './providers.js';
+import { checkAccessCode, checkAdmin, accessConfigured, randomToken, sha256Hex, ipHash, corsHeaders, originAllowed, audit, MODEL_ID_RE, WORKERS_AI_MODEL_RE } from './security.js';
+import { listModels, extractWorkersAIText, workersAIUsage } from './providers.js';
 
 export const VERSION = '1.0.0';
 const MAX_BODY = 16 * 1024;
@@ -21,6 +21,7 @@ async function liveModels(provider, env, fetchImpl) {
 export function _clearModelCache() { modelCache.clear(); }
 
 async function allowedModels(provider, cfg, env, fetchImpl) {
+  if (provider === 'workers-ai') return cfg.workersAiModels; // fixed operator list, no listing API needed
   const configured = provider === 'anthropic' ? cfg.anthropicModels : cfg.openaiModels;
   if (configured.length) return configured;
   return liveModels(provider, env, fetchImpl);
@@ -53,7 +54,7 @@ const doCall = (stub, path, body) => stub.fetch(new Request(`https://do${path}`,
 const gate = (env) => env.GATE.get(env.GATE.idFromName('global'));
 
 function agentProviderAvailable(env) {
-  return { anthropic: !!env.ANTHROPIC_API_KEY, openai: !!env.OPENAI_API_KEY, demo: true };
+  return { anthropic: !!env.ANTHROPIC_API_KEY, openai: !!env.OPENAI_API_KEY, 'workers-ai': !!(env.AI && typeof env.AI.run === 'function'), demo: true };
 }
 
 async function validateConfig(body, cfg, env, fetchImpl) {
@@ -66,12 +67,12 @@ async function validateConfig(body, cfg, env, fetchImpl) {
     const a = body[role] || {};
     const provider = String(a.provider || '');
     const model = String(a.model || '');
-    if (!['anthropic', 'openai', 'demo'].includes(provider)) return { error: `invalid_${role}_provider` };
+    if (!['anthropic', 'openai', 'workers-ai', 'demo'].includes(provider)) return { error: `invalid_${role}_provider` };
     if (provider === 'demo') {
       if (!['alpha', 'beta'].includes(model)) return { error: `invalid_${role}_demo_policy` };
     } else {
       if (!available[provider]) return { error: `${provider}_not_configured` };
-      if (!MODEL_ID_RE.test(model)) return { error: `invalid_${role}_model` };
+      if (!(provider === 'workers-ai' ? WORKERS_AI_MODEL_RE : MODEL_ID_RE).test(model)) return { error: `invalid_${role}_model` };
       const allowed = await allowedModels(provider, cfg, env, fetchImpl);
       if (!allowed.includes(model)) return { error: `${role}_model_not_allowed` };
     }
@@ -115,10 +116,10 @@ export async function handle(request, env, opts = {}) {
     if (path === '/api/models' && request.method === 'GET') {
       if (!(await checkAccessCode(request, env))) return respond(request, cfg, { error: 'unauthorized' }, 401);
       const res = {};
-      for (const p of ['anthropic', 'openai']) {
+      for (const p of ['anthropic', 'openai', 'workers-ai']) {
         res[p] = agentProviderAvailable(env)[p] ? await allowedModels(p, cfg, env, fetchImpl) : [];
       }
-      return respond(request, cfg, { models: res, defaults: { anthropic: cfg.defaultAnthropicModel, openai: cfg.defaultOpenaiModel }, source: { anthropic: cfg.anthropicModels.length ? 'configured' : 'provider_api', openai: cfg.openaiModels.length ? 'configured' : 'provider_api' } });
+      return respond(request, cfg, { models: res, defaults: { anthropic: cfg.defaultAnthropicModel, openai: cfg.defaultOpenaiModel, 'workers-ai': cfg.workersAiModels[0] || '' }, source: { anthropic: cfg.anthropicModels.length ? 'configured' : 'provider_api', openai: cfg.openaiModels.length ? 'configured' : 'provider_api', 'workers-ai': 'configured' } });
     }
 
     if (path === '/api/admin/kill' && request.method === 'POST') {
@@ -128,6 +129,20 @@ export async function handle(request, env, opts = {}) {
       const r = await (await doCall(gate(env), '/kill', { on: !!b.value.on })).json();
       audit('kill_switch', { on: !!b.value.on, ip });
       return respond(request, cfg, r);
+    }
+
+    if (path === '/api/admin/ai-probe' && request.method === 'POST') {
+      if (!(await checkAdmin(request, env))) { audit('admin_denied', { ip }); return respond(request, cfg, { error: 'unauthorized' }, 401); }
+      if (!agentProviderAvailable(env)['workers-ai']) return respond(request, cfg, { error: 'workers_ai_not_configured' }, 400);
+      const out = {};
+      for (const model of cfg.workersAiModels) {
+        try {
+          const r = await env.AI.run(model, { messages: [{ role: 'system', content: 'Reply with only this JSON: {"ok":true}' }, { role: 'user', content: 'ping' }], max_tokens: 400 });
+          out[model] = { keys: r && typeof r === 'object' ? Object.keys(r) : typeof r, text: extractWorkersAIText(r).slice(0, 120), usage: workersAIUsage(r) };
+        } catch (e) { out[model] = { error: String((e && e.message) || e).slice(0, 160) }; }
+      }
+      audit('ai_probe', { ip, models: cfg.workersAiModels.length });
+      return respond(request, cfg, out);
     }
 
     if (path === '/api/battles' && request.method === 'POST') {

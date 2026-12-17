@@ -196,13 +196,16 @@ function renderUsage(snap) {
     return;
   }
   const rows = [];
-  for (const p of ['anthropic', 'openai']) {
+  for (const p of ['anthropic', 'openai', 'workers-ai']) {
     const u = snap.usage ? snap.usage[p] : null;
-    if (!u) continue;
-    const name = p === 'anthropic' ? 'Claude' : 'GPT';
+    if (!u || (p === 'workers-ai' && !u.requests)) continue;
+    const name = { anthropic: 'Claude', openai: 'GPT', 'workers-ai': 'Workers AI' }[p];
     rows.push([`${name} requests`, u.requests]);
     rows.push([`${name} tokens in / out`, `${fmt(u.inputTokens)} / ${fmt(u.outputTokens)}`]);
-    rows.push([`${name} cost`, u.requests ? (u.costKnown ? `≈ $${u.costUSD.toFixed(4)} (estimate)` : 'unknown — set PRICING_JSON') : '$0', 'est']);
+    const cost = p === 'workers-ai' && u.costUSD === 0
+      ? '$0 (Cloudflare free daily allocation)'
+      : u.requests ? (u.costKnown ? `≈ $${u.costUSD.toFixed(4)} (estimate)` : 'unknown — set PRICING_JSON') : '$0';
+    rows.push([`${name} cost`, cost, 'est']);
   }
   const t = snap.totals || {};
   rows.push(['Total tokens (measured)', fmt(t.tokens)]);

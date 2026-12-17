@@ -47,7 +47,7 @@ export class BattleCore {
       id, config, tokenHash, state,
       status: 'ready', // ready | running | paused | stopped | finished
       createdAt: Date.now(), updatedAt: Date.now(),
-      usage: { anthropic: emptyUsage(), openai: emptyUsage() },
+      usage: { anthropic: emptyUsage(), openai: emptyUsage(), 'workers-ai': emptyUsage() },
       agentLog: [],
     };
     await this.save(rec);
@@ -160,6 +160,7 @@ export class BattleCore {
 
   account(rec, agent, usage, cfg) {
     if (agent.provider === 'demo' || !usage.requests) return;
+    if (!rec.usage[agent.provider]) rec.usage[agent.provider] = emptyUsage();
     const u = rec.usage[agent.provider];
     u.requests += usage.requests;
     u.inputTokens += usage.input;
@@ -180,7 +181,7 @@ export function totalCost(rec) {
 }
 
 export function labels(config) {
-  const l = (a) => (a.provider === 'demo' ? `DEMO-${a.model} (scripted)` : `${a.provider}:${a.model}`);
+  const l = (a) => (a.provider === 'demo' ? `DEMO-${a.model} (scripted)` : a.provider === 'workers-ai' ? `open model ${a.model.split('/').pop()} (Workers AI)` : `${a.provider}:${a.model}`);
   return { redLabel: l(config.red), blueLabel: l(config.blue) };
 }
 

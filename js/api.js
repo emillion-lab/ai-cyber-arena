@@ -4,7 +4,11 @@
 import { createBattle, spectatorView, forceFinish } from '../shared/arena.js';
 import { runRound, demoAgents } from '../shared/runner.js';
 
-export const label = (a) => (a.provider === 'demo' ? `DEMO-${a.model} (scripted)` : `${a.provider === 'anthropic' ? 'Claude' : 'GPT'} · ${a.model}`);
+export const label = (a) => {
+  if (a.provider === 'demo') return `DEMO-${a.model} (scripted)`;
+  if (a.provider === 'workers-ai') return `Open model · ${String(a.model).split('/').pop()} (Workers AI)`;
+  return `${a.provider === 'anthropic' ? 'Claude' : 'GPT'} · ${a.model}`;
+};
 
 export class LocalRunner {
   constructor(config) {

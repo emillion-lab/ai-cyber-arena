@@ -12,6 +12,7 @@ const LS_BATTLE = 'arena.lastBattle'; // battle id + per-battle token only (no A
 const PROVIDERS = [
   ['anthropic', 'Claude (Anthropic API)'],
   ['openai', 'GPT (OpenAI API)'],
+  ['workers-ai', 'Open model (Cloudflare Workers AI, free)'],
   ['demo-alpha', 'DEMO-α · scripted, not AI'],
   ['demo-beta', 'DEMO-β · scripted, not AI'],
 ];
@@ -19,6 +20,7 @@ const PRESETS = {
   A: { red: 'anthropic', blue: 'openai' },
   B: { red: 'openai', blue: 'anthropic' },
   C: { red: 'demo-beta', blue: 'demo-alpha' },
+  D: { red: 'workers-ai', blue: 'workers-ai', redModel: '@cf/openai/gpt-oss-120b', blueModel: '@cf/meta/llama-4-scout-17b-16e-instruct' },
 };
 
 const app = {
@@ -28,8 +30,8 @@ const app = {
   looping: false,
   champ: null,
   champStop: false,
-  models: { anthropic: [], openai: [] },
-  defaults: { anthropic: '', openai: '' },
+  models: { anthropic: [], openai: [], 'workers-ai': [] },
+  defaults: { anthropic: '', openai: '', 'workers-ai': '' },
   accessCode: '', // memory only
 };
 
@@ -75,13 +77,19 @@ function applyPreset(key) {
   $('blueProvider').value = p.blue;
   fillModels('red');
   fillModels('blue');
+  for (const role of ['red', 'blue']) {
+    const want = p[`${role}Model`];
+    if (want && [...$(`${role}Model`).options].some((o) => o.value === want)) $(`${role}Model`).value = want;
+  }
   onConfigChanged();
 }
 
 function detectPreset() {
   const r = $('redProvider').value;
   const b = $('blueProvider').value;
-  const hit = Object.entries(PRESETS).find(([, v]) => v.red === r && v.blue === b);
+  const hit = Object.entries(PRESETS).find(([, v]) => v.red === r && v.blue === b
+    && (!v.redModel || !$('redModel').value || v.redModel === $('redModel').value)
+    && (!v.blueModel || !$('blueModel').value || v.blueModel === $('blueModel').value));
   $('modePreset').value = hit ? hit[0] : 'custom';
 }
 
@@ -91,9 +99,9 @@ function updateBadge() {
   const cfg = shown ? app.snap.config : readConfig();
   const badge = $('modeBadge');
   if (isReal(cfg)) {
-    const mixed = cfg.red.provider === 'demo' || cfg.blue.provider === 'demo';
+    const name = (a) => ({ anthropic: 'CLAUDE', openai: 'GPT', 'workers-ai': 'OPEN MODEL', demo: 'SCRIPTED DEMO' }[a.provider]);
     badge.className = 'badge real';
-    badge.textContent = mixed ? 'REAL AI vs SCRIPTED DEMO' : 'REAL AI · CLAUDE vs GPT';
+    badge.textContent = `REAL AI · ${name(cfg.red)} vs ${name(cfg.blue)}`;
   } else {
     badge.className = 'badge demo';
     badge.textContent = 'DEMO · SCRIPTED · NO AI';
@@ -407,7 +415,7 @@ async function connect() {
     const d = st.data;
     const lines = [
       `Worker v${d.version} · AI calls ${d.aiEnabled ? 'ENABLED' : 'DISABLED (kill switch)'}`,
-      `Keys configured: Claude ${d.providers.anthropic ? 'yes' : 'no'} · GPT ${d.providers.openai ? 'yes' : 'no'} · access control ${d.accessControl ? 'on' : 'NOT CONFIGURED (paid calls refused)'}`,
+      `Providers: Claude ${d.providers.anthropic ? 'yes' : 'no'} · GPT ${d.providers.openai ? 'yes' : 'no'} · Workers AI ${d.providers['workers-ai'] ? 'yes (free)' : 'no'} · access control ${d.accessControl ? 'on' : 'NOT CONFIGURED (AI calls refused)'}`,
       `Limits: ${d.limits.maxTokensPerBattle} tokens/battle, $${d.limits.maxCostPerBattleUSD}/battle, $${d.limits.maxCostPerDayUSD}/day, ${d.limits.maxBattleMinutes} min/battle`,
       `Prices configured for: ${d.limits.pricingConfiguredFor.join(', ') || 'none (costs shown as unknown)'}`,
       `Today: ${d.today.tokens} tokens, ≈ $${d.today.costUSD.toFixed(4)}, ${d.today.realBattles} real battles`,
@@ -418,7 +426,8 @@ async function connect() {
       else {
         app.models = m.data.models;
         app.defaults = m.data.defaults;
-        lines.push(`Models: Claude ${app.models.anthropic.length} · GPT ${app.models.openai.length} (source: ${m.data.source.anthropic}/${m.data.source.openai})`);
+        app.models['workers-ai'] = app.models['workers-ai'] || [];
+        lines.push(`Models: Claude ${app.models.anthropic.length} · GPT ${app.models.openai.length} · Workers AI ${app.models['workers-ai'].length} (free open models)`);
       }
     } else lines.push('Enter the access code to load models.');
     box.textContent = lines.join('\n');

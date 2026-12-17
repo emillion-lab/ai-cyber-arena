@@ -1,0 +1,208 @@
+diff --git a/tests/worker.test.js b/tests/worker.test.js
+index dff9af9..3691f74 100644
+--- a/tests/worker.test.js
++++ b/tests/worker.test.js
+@@ -325,7 +325,8 @@ test('model allow-list and live model listing', async () => {
+   const d = await r.json();
+   assert.deepEqual(d.models.anthropic, ['claude-live-x']);
+   assert.deepEqual(d.models.openai, ['gpt-live-y']);
+-  assert.equal((await handle(req('/api/models'), env2, { fetchImpl: listing })).status, 401);
++  const anon = await (await handle(req('/api/models'), env2, { fetchImpl: listing })).json();
++  assert.deepEqual(anon.models.anthropic, [], 'paid model lists need the access code');
+   _clearModelCache();
+ });
+ 
+diff --git a/tests/workers-ai.test.js b/tests/workers-ai.test.js
+index a18e07f..d5a49e8 100644
+--- a/tests/workers-ai.test.js
++++ b/tests/workers-ai.test.js
+@@ -88,10 +88,16 @@ test('Workers AI: transient model error is retried once', async () => {
+   assert.equal(s.data.battle.view.history[0].red.agent.source, 'llm');
+ });
+ 
+-test('Workers AI: access code required, model allow-list enforced, binding required', async () => {
++test('Workers AI: no access code needed, model allow-list enforced, binding required', async () => {
+   const ai = fakeAI(({ role }) => ({ response: answer(role) }));
+   const env = envWith(ai);
+-  assert.equal((await create(env, cfg(), {})).status, 401);
++  const open = await create(env, cfg(), {});
++  assert.equal(open.status, 201, 'free open models start without a code');
++  const st = await step(env, open.data.battleId, open.data.token, {});
++  assert.equal(st.status, 200);
++  ai.calls.length = 0;
++  // a battle that involves a paid provider still needs the code
++  assert.equal((await create(env, { ...cfg(), blue: { provider: 'anthropic', model: 'claude-test-1' } }, {})).status, 401);
+   assert.equal((await create(env, { ...cfg(), red: { provider: 'workers-ai', model: '@cf/vendor/not-listed' } })).data.error, 'red_model_not_allowed');
+   assert.equal((await create(env, { ...cfg(), red: { provider: 'workers-ai', model: 'https://evil.example/x' } })).data.error, 'invalid_red_model');
+   const noAI = makeEnv({ WORKERS_AI_MODELS: M1 });
+@@ -107,3 +113,29 @@ test('Workers AI models are listed for the page and status reports the binding',
+   const st = await (await handle(req('/api/status'), env)).json();
+   assert.equal(st.providers['workers-ai'], true);
+ });
++
++test('Workers AI: daily round cap stops free battles, paid models unaffected by it', async () => {
++  const ai = fakeAI(({ role }) => ({ response: answer(role) }));
++  const env = envWith(ai, { MAX_FREE_AI_ROUNDS_PER_DAY: '2' });
++  const c = await create(env, cfg(10), {});
++  assert.equal((await step(env, c.data.battleId, c.data.token, {})).status, 200);
++  assert.equal((await step(env, c.data.battleId, c.data.token, {})).status, 200);
++  const third = await step(env, c.data.battleId, c.data.token, {});
++  assert.equal(third.status, 429);
++  assert.equal(third.data.error, 'daily_free_ai_limit');
++  assert.equal(ai.calls.length, 4, 'no model call after the cap');
++  const again = await create(env, cfg(), {});
++  assert.equal(again.data.error, 'daily_free_ai_limit');
++  const st = await (await handle(req('/api/status'), env)).json();
++  assert.equal(st.today.freeAiRounds, 2);
++});
++
++test('models: open models listed without code, paid lists only with code', async () => {
++  const env = envWith(fakeAI(() => ({ response: '{}' })));
++  const anon = await (await handle(req('/api/models'), env)).json();
++  assert.deepEqual(anon.models['workers-ai'], [M1, M2]);
++  assert.deepEqual(anon.models.anthropic, []);
++  assert.equal(anon.paidAccess, false);
++  const auth = await (await handle(req('/api/models', { headers: CODE }), env)).json();
++  assert.deepEqual(auth.models.anthropic, ['claude-test-1']);
++});
+diff --git a/worker/src/config.js b/worker/src/config.js
+index b5065b8..522c345 100644
+--- a/worker/src/config.js
++++ b/worker/src/config.js
+@@ -20,6 +20,7 @@ export function readConfig(env) {
+     maxCostPerDayUSD: num('MAX_COST_PER_DAY_USD', 10),
+     maxBattleMinutes: num('MAX_BATTLE_MINUTES', 45),
+     maxRealBattlesPerDay: num('MAX_REAL_BATTLES_PER_DAY', 40),
++    maxFreeAiRoundsPerDay: num('MAX_FREE_AI_ROUNDS_PER_DAY', 150),
+     rateLimitPerMinute: num('RATE_LIMIT_PER_MINUTE', 60),
+     requestTimeoutMs: num('REQUEST_TIMEOUT_MS', 45000),
+     estimatedInputTokens: num('ESTIMATED_INPUT_TOKENS', 2500),
+@@ -41,6 +42,7 @@ export function publicLimits(cfg) {
+     maxCostPerBattleUSD: cfg.maxCostPerBattleUSD,
+     maxCostPerDayUSD: cfg.maxCostPerDayUSD,
+     maxBattleMinutes: cfg.maxBattleMinutes,
++    maxFreeAiRoundsPerDay: cfg.maxFreeAiRoundsPerDay,
+     rateLimitPerMinute: cfg.rateLimitPerMinute,
+     pricingConfiguredFor: Object.keys(cfg.pricing),
+   };
+@@ -67,3 +69,9 @@ export function worstCaseStep(cfg, config) {
+   }
+   return { tokens, usd };
+ }
++
++// Paid = calls a provider that bills per token (Anthropic, OpenAI). Workers AI open models run
++// inside Cloudflare's free daily allocation and need no access code; they have a daily round cap.
++export const PAID_PROVIDERS = ['anthropic', 'openai'];
++export const usesPaid = (config) => PAID_PROVIDERS.includes(config.red.provider) || PAID_PROVIDERS.includes(config.blue.provider);
++export const usesFreeAI = (config) => config.red.provider === 'workers-ai' || config.blue.provider === 'workers-ai';
+diff --git a/worker/src/gate-core.js b/worker/src/gate-core.js
+index 72e76ed..6ad5ae3 100644
+--- a/worker/src/gate-core.js
++++ b/worker/src/gate-core.js
+@@ -16,7 +16,7 @@ export class GateCore {
+ 
+   async day() {
+     const key = `day:${today()}`;
+-    return { key, val: (await this.ctx.storage.get(key)) || { tokens: 0, costUSD: 0, realBattles: 0, steps: 0 } };
++    return { key, val: (await this.ctx.storage.get(key)) || { tokens: 0, costUSD: 0, realBattles: 0, steps: 0, freeAiRounds: 0 } };
+   }
+ 
+   async fetch(request) {
+@@ -40,6 +40,7 @@ export class GateCore {
+       if (cfg.aiDisabled || killed) return json({ ok: false, reason: 'ai_disabled' });
+       const { val } = await this.day();
+       if (body.newBattle && val.realBattles >= cfg.maxRealBattlesPerDay) return json({ ok: false, reason: 'daily_battle_limit' });
++      if (body.freeRound && (val.freeAiRounds || 0) >= cfg.maxFreeAiRoundsPerDay) return json({ ok: false, reason: 'daily_free_ai_limit' });
+       if (val.tokens + (body.tokens || 0) > cfg.maxTokensPerDay) return json({ ok: false, reason: 'daily_token_budget_exhausted' });
+       if (val.costUSD + (body.usd || 0) > cfg.maxCostPerDayUSD) return json({ ok: false, reason: 'daily_cost_budget_exhausted' });
+       return json({ ok: true, today: val });
+@@ -51,6 +52,7 @@ export class GateCore {
+       val.costUSD += Math.max(0, body.usd || 0);
+       if (body.newBattle) val.realBattles += 1;
+       if (body.step) val.steps += 1;
++      if (body.freeRound) val.freeAiRounds = (val.freeAiRounds || 0) + 1;
+       await this.ctx.storage.put(key, val);
+       return json({ ok: true, today: val });
+     }
+diff --git a/worker/src/router.js b/worker/src/router.js
+index ab0390a..9c13500 100644
+--- a/worker/src/router.js
++++ b/worker/src/router.js
+@@ -1,7 +1,7 @@
+ // HTTP API of the AI Cyber Arena Worker. Platform-independent so it can be tested in Node.
+ 
+ import { ROUND_OPTIONS } from '../../shared/arena.js';
+-import { readConfig, publicLimits, worstCaseStep } from './config.js';
++import { readConfig, publicLimits, worstCaseStep, usesPaid, usesFreeAI } from './config.js';
+ import { checkAccessCode, checkAdmin, accessConfigured, randomToken, sha256Hex, ipHash, corsHeaders, originAllowed, audit, MODEL_ID_RE, WORKERS_AI_MODEL_RE } from './security.js';
+ import { listModels, extractWorkersAIText, workersAIUsage } from './providers.js';
+ 
+@@ -109,17 +109,19 @@ export async function handle(request, env, opts = {}) {
+         providers: agentProviderAvailable(env),
+         defaults: { anthropic: cfg.defaultAnthropicModel, openai: cfg.defaultOpenaiModel },
+         limits: publicLimits(cfg),
+-        today: { tokens: g.today.tokens, costUSD: g.today.costUSD, realBattles: g.today.realBattles },
++        today: { tokens: g.today.tokens, costUSD: g.today.costUSD, realBattles: g.today.realBattles, freeAiRounds: g.today.freeAiRounds || 0 },
+       });
+     }
+ 
+     if (path === '/api/models' && request.method === 'GET') {
+-      if (!(await checkAccessCode(request, env))) return respond(request, cfg, { error: 'unauthorized' }, 401);
++      // Free open models are listed for everyone; paid provider lists only with the access code.
++      const authorized = await checkAccessCode(request, env);
+       const res = {};
+       for (const p of ['anthropic', 'openai', 'workers-ai']) {
+-        res[p] = agentProviderAvailable(env)[p] ? await allowedModels(p, cfg, env, fetchImpl) : [];
++        const allowedHere = p === 'workers-ai' || authorized;
++        res[p] = allowedHere && agentProviderAvailable(env)[p] ? await allowedModels(p, cfg, env, fetchImpl) : [];
+       }
+-      return respond(request, cfg, { models: res, defaults: { anthropic: cfg.defaultAnthropicModel, openai: cfg.defaultOpenaiModel, 'workers-ai': cfg.workersAiModels[0] || '' }, source: { anthropic: cfg.anthropicModels.length ? 'configured' : 'provider_api', openai: cfg.openaiModels.length ? 'configured' : 'provider_api', 'workers-ai': 'configured' } });
++      return respond(request, cfg, { models: res, defaults: { anthropic: cfg.defaultAnthropicModel, openai: cfg.defaultOpenaiModel, 'workers-ai': cfg.workersAiModels[0] || '' }, source: { anthropic: cfg.anthropicModels.length ? 'configured' : 'provider_api', openai: cfg.openaiModels.length ? 'configured' : 'provider_api', 'workers-ai': 'configured' }, paidAccess: authorized });
+     }
+ 
+     if (path === '/api/admin/kill' && request.method === 'POST') {
+@@ -152,9 +154,9 @@ export async function handle(request, env, opts = {}) {
+       if (v.error) return respond(request, cfg, { error: v.error }, 400);
+       const config = v.value;
+       if (config.real) {
+-        if (!(await checkAccessCode(request, env))) { audit('access_denied', { ip }); return respond(request, cfg, { error: 'unauthorized' }, 401); }
++        if (usesPaid(config) && !(await checkAccessCode(request, env))) { audit('access_denied', { ip }); return respond(request, cfg, { error: 'unauthorized' }, 401); }
+         const est = worstCaseStep(cfg, config);
+-        const chk = await (await doCall(gate(env), '/check', { newBattle: true, tokens: est.tokens, usd: est.usd })).json();
++        const chk = await (await doCall(gate(env), '/check', { newBattle: true, tokens: est.tokens, usd: est.usd, freeRound: usesFreeAI(config) })).json();
+         if (!chk.ok) return respond(request, cfg, { error: chk.reason }, 429);
+         await doCall(gate(env), '/commit', { newBattle: true });
+       }
+@@ -197,15 +199,16 @@ export async function handle(request, env, opts = {}) {
+         const curData = await cur.json();
+         if (cur.status !== 200) return respond(request, cfg, curData, cur.status);
+         const real = curData.config.red.provider !== 'demo' || curData.config.blue.provider !== 'demo';
++        const free = usesFreeAI(curData.config);
+         let dayBudget = null;
+         if (real) {
+-          if (!(await checkAccessCode(request, env))) { audit('access_denied', { ip, battle: battleId.slice(0, 8) }); return respond(request, cfg, { error: 'unauthorized' }, 401); }
++          if (usesPaid(curData.config) && !(await checkAccessCode(request, env))) { audit('access_denied', { ip, battle: battleId.slice(0, 8) }); return respond(request, cfg, { error: 'unauthorized' }, 401); }
+           const est = worstCaseStep(cfg, curData.config);
+-          dayBudget = await (await doCall(gate(env), '/check', { tokens: est.tokens, usd: est.usd })).json();
++          dayBudget = await (await doCall(gate(env), '/check', { tokens: est.tokens, usd: est.usd, freeRound: free })).json();
+         }
+         const r = await doCall(stub, '/step', { tokenHash, dayBudget });
+         const d = await r.json();
+-        if (real && d.usageDelta) await doCall(gate(env), '/commit', { tokens: d.usageDelta.tokens, usd: d.usageDelta.usd, step: true });
++        if (real && d.usageDelta) await doCall(gate(env), '/commit', { tokens: d.usageDelta.tokens, usd: d.usageDelta.usd, step: true, freeRound: free });
+         return respond(request, cfg, d, r.status);
+       }
+     }
+diff --git a/worker/wrangler.jsonc b/worker/wrangler.jsonc
+index f522c61..002ae0c 100644
+--- a/worker/wrangler.jsonc
++++ b/worker/wrangler.jsonc
+@@ -34,6 +34,8 @@
+     "MAX_COST_PER_DAY_USD": "10",
+     "MAX_BATTLE_MINUTES": "45",
+     "MAX_REAL_BATTLES_PER_DAY": "40",
++    // Free open-model rounds per day for everyone (no access code). ~100 Neurons per round → stays near the free allocation.
++    "MAX_FREE_AI_ROUNDS_PER_DAY": "150",
+     "RATE_LIMIT_PER_MINUTE": "60",
+     "REQUEST_TIMEOUT_MS": "45000",
+     // Optional allow-lists. Empty = models are read live from each provider's /v1/models.

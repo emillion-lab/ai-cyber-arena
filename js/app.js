@@ -86,7 +86,9 @@ function detectPreset() {
 }
 
 function updateBadge() {
-  const cfg = readConfig();
+  // The badge describes the battle on screen; the form only matters for the next battle.
+  const shown = app.snap && app.snap.view && app.snap.config;
+  const cfg = shown ? app.snap.config : readConfig();
   const badge = $('modeBadge');
   if (isReal(cfg)) {
     const mixed = cfg.red.provider === 'demo' || cfg.blue.provider === 'demo';
@@ -142,6 +144,7 @@ function makeRunner(cfg) {
 function show(snap, newRound) {
   app.snap = snap;
   renderSnapshot(snap, { newRound });
+  updateBadge();
   if (snap.notice) setNotice(snap.notice);
 }
 

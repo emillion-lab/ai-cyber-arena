@@ -7,7 +7,7 @@
   <meta name="description" content="Open-source cyber-range simulation where Claude and GPT compete as Red and Blue agents against a fictional bank. Deterministic engine, no real attacks.">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://*.workers.dev https: http://127.0.0.1:8787 http://localhost:8787; base-uri 'none'; form-action 'none'; object-src 'none'">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23080D18'/%3E%3Cpath d='M6 8l8 8-8 8' stroke='%23FF4757' stroke-width='3' fill='none'/%3E%3Cpath d='M26 8l-8 8 8 8' stroke='%2300BFFF' stroke-width='3' fill='none'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="css/style.css?v=20261217c">
+  <link rel="stylesheet" href="css/style.css?v=20261217d">
 </head>
 <body>
 <header class="top">
@@ -37,7 +37,9 @@
     </article>
     <article class="qcard" id="cardFree">
       <h3 data-i="freeT">Free AI</h3>
-      <p data-i="freeD">Real open AI models (GPT-OSS vs Llama) on Cloudflare. Free, no code needed.</p>
+      <p data-i="freeD">Real open AI models on Cloudflare. Free, no code needed.</p>
+      <label class="qpick"><span data-i="pickRed">Attacker</span> <select id="qRedModel" autocomplete="off"></select></label>
+      <label class="qpick"><span data-i="pickBlue">Defender</span> <select id="qBlueModel" autocomplete="off"></select></label>
       <button id="qFree" class="primary" type="button" data-i="start">▶ Start</button>
       <p id="qFreeStatus" class="qstatus"></p>
     </article>
@@ -51,6 +53,20 @@
       <button id="qPaid" class="primary" type="button" data-i="start">▶ Start</button>
       <p id="qPaidStatus" class="qstatus"></p>
     </article>
+    <article class="qcard" id="cardOwn">
+      <h3 data-i="ownT">Your API key</h3>
+      <p data-i="ownD">Put in your own Claude and/or GPT key and let the models fight. You pay your provider.</p>
+      <input id="qOwnAnthropic" type="password" autocomplete="off" spellcheck="false" data-ph="ownAPh" placeholder="Anthropic key (sk-ant-…)">
+      <input id="qOwnOpenAI" type="password" autocomplete="off" spellcheck="false" data-ph="ownOPh" placeholder="OpenAI key (sk-…)">
+      <button id="qOwnLoad" type="button" data-i="ownLoad">Load models</button>
+      <div id="qOwnPick" hidden>
+        <label class="qpick"><span data-i="pickRed">Attacker</span> <select id="qOwnRed" autocomplete="off"></select></label>
+        <label class="qpick"><span data-i="pickBlue">Defender</span> <select id="qOwnBlue" autocomplete="off"></select></label>
+        <button id="qOwn" class="primary" type="button" data-i="start">▶ Start</button>
+      </div>
+      <p id="qOwnStatus" class="qstatus"></p>
+      <p class="qnote" data-i="ownNote">The key stays only in this tab's memory (gone on reload). It goes to our Worker only with each battle request, is passed straight to Anthropic/OpenAI and is never saved or logged.</p>
+    </article>
   </div>
   <div class="ctrl-group buttons runbar">
     <button id="btnPause" type="button" data-i="pause">PAUSE</button>
@@ -59,6 +75,24 @@
     <button id="btnReset" type="button" data-i="new">NEW BATTLE</button>
   </div>
   <p id="notice" class="notice" role="status"></p>
+</section>
+
+<section id="story" class="panel story" aria-label="What is happening">
+  <div class="vsline">
+    <div class="side red"><span id="storyRedRole" class="role">ATTACKER</span><b id="storyRedName">—</b></div>
+    <span id="storyVsWord" class="vsword">vs</span>
+    <div class="side blue"><span id="storyBlueRole" class="role">DEFENDER</span><b id="storyBlueName">—</b></div>
+  </div>
+  <div class="stats">
+    <div class="stat"><span id="stStolenL" class="slbl">Stolen</span><b id="stStolen" class="snum red">0 €</b></div>
+    <div class="stat"><span id="stSavedL" class="slbl">Saved</span><b id="stSaved" class="snum blue">0 €</b></div>
+    <div class="stat"><span id="stNeedL" class="slbl">Attacker wins at</span><b id="stNeed" class="snum">—</b></div>
+    <div class="stat"><span id="stAttacksL" class="slbl">Attacks</span><b id="stAttacks" class="snum">0 / 0</b></div>
+  </div>
+  <div class="goalbar"><div id="stBar"></div></div>
+  <p id="storyGoal" class="goal"></p>
+  <div id="storyVerdict" class="verdict" hidden></div>
+  <ol id="storyLog" class="storylog"></ol>
 </section>
 
 <details id="advanced" class="controls">
@@ -208,6 +242,6 @@
   <p>AI Cyber Arena · by Emil Mihov · <a href="https://github.com/emillion-lab/ai-cyber-arena">source on GitHub</a> · MIT License</p>
 </footer>
 
-<script type="module" src="js/app.js?v=20261217c"></script>
+<script type="module" src="js/app.js?v=20261217d"></script>
 </body>
 </html>

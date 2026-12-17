@@ -7,7 +7,7 @@ import { runRound, demoAgents } from '../shared/runner.js';
 export const label = (a) => {
   if (a.provider === 'demo') return `DEMO-${a.model} (scripted)`;
   if (a.provider === 'workers-ai') return `Open model · ${String(a.model).split('/').pop()} (Workers AI)`;
-  return `${a.provider === 'anthropic' ? 'Claude' : 'GPT'} · ${a.model}`;
+  return `${a.provider === 'anthropic' ? 'Claude' : 'GPT'} · ${a.model}${a.key === 'user' ? ' (your key)' : ''}`;
 };
 
 export class LocalRunner {
@@ -47,9 +47,10 @@ export class LocalRunner {
 }
 
 export class ArenaAPI {
-  constructor(baseUrl, accessCode) {
+  constructor(baseUrl, accessCode, userKeys) {
     this.base = String(baseUrl || '').trim().replace(/\/+$/, '');
     this.code = accessCode || '';
+    this.userKeys = userKeys || null; // visitor's own API keys: memory only, sent per request
   }
   async req(path, { method = 'GET', body, token, timeoutMs = 30000 } = {}) {
     if (!/^https?:\/\//.test(this.base)) throw new Error('Worker URL is not set (AI SETTINGS).');
@@ -57,6 +58,8 @@ export class ArenaAPI {
     if (body !== undefined) headers['content-type'] = 'application/json';
     if (this.code) headers['X-Arena-Code'] = this.code;
     if (token) headers['X-Battle-Token'] = token;
+    if (this.userKeys && this.userKeys.anthropic) headers['X-User-Anthropic-Key'] = this.userKeys.anthropic;
+    if (this.userKeys && this.userKeys.openai) headers['X-User-OpenAI-Key'] = this.userKeys.openai;
     let res;
     try {
       res = await fetch(this.base + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs) });
@@ -69,6 +72,7 @@ export class ArenaAPI {
   }
   status() { return this.req('/api/status'); }
   models() { return this.req('/api/models'); }
+  ownModels(provider) { return this.req('/api/byok/models', { method: 'POST', body: { provider } }); }
 }
 
 export class RemoteRunner {
@@ -132,6 +136,10 @@ export function explain(r) {
     battle_token_budget_exhausted: 'Battle token budget exhausted — battle ended.',
     battle_cost_budget_exhausted: 'Battle cost budget exhausted — battle ended.',
     max_duration_reached: 'Maximum battle duration reached — battle ended.',
+    anthropic_user_key_missing: 'Your Anthropic key is missing (it is kept only until the page reloads). Enter it in “Your API key”, press Load models, then RESUME.',
+    openai_user_key_missing: 'Your OpenAI key is missing (it is kept only until the page reloads). Enter it in “Your API key”, press Load models, then RESUME.',
+    user_key_rejected: 'The provider rejected this key (wrong key, no credit, or no access).',
+    mixed_keys_same_provider: 'Both sides use the same provider: use your key for both or for neither.',
   };
   return map[e] || `Worker error: ${e}`;
 }

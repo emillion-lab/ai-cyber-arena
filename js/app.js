@@ -6,6 +6,7 @@ import { renderSnapshot, renderEmpty, setNotice, renderChampionship } from './ui
 const $ = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const LS_URL = 'arena.workerUrl';
+const DEFAULT_WORKER = 'https://ai-cyber-arena.mihov-emil.workers.dev';
 const LS_BATTLE = 'arena.lastBattle'; // battle id + per-battle token only (no API keys, no access code)
 
 const PROVIDERS = [
@@ -455,7 +456,7 @@ function init() {
     const sel = $(`${role}Provider`);
     for (const [v, t] of PROVIDERS) sel.append(new Option(t, v));
   }
-  try { $('workerUrl').value = localStorage.getItem(LS_URL) || ''; } catch { /* ignore */ }
+  try { $('workerUrl').value = localStorage.getItem(LS_URL) || DEFAULT_WORKER; } catch { $('workerUrl').value = DEFAULT_WORKER; }
   applyPreset('C');
   $('modePreset').addEventListener('change', (e) => { if (e.target.value !== 'custom') applyPreset(e.target.value); });
   for (const role of ['red', 'blue']) {

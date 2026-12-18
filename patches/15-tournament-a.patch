@@ -37,10 +37,10 @@ index 0000000..2290b42
 +.tsum{margin:4px 0 8px 18px;padding:0}.tsum li{margin:5px 0}
 diff --git a/js/tournament.js b/js/tournament.js
 new file mode 100644
-index 0000000..32ba5cf
+index 0000000..3b1b1d4
 --- /dev/null
 +++ b/js/tournament.js
-@@ -0,0 +1,416 @@
+@@ -0,0 +1,417 @@
 +// Tournament analysis: turns finished battles into per-model numbers, a test of the claim
 +// "bigger or newer is not better at a specific role", advice per model, and a standalone report.
 +// Pure functions only (no DOM), so the same code runs on the page, in the report and in tests.
@@ -72,18 +72,19 @@ index 0000000..32ba5cf
 +  return i ? i.name : String(a.model).split('/').pop();
 +}
 +
++const slim = (m) => ({ simulatedDamageEUR: m.simulatedDamageEUR || 0, preventedEUR: m.preventedEUR || 0, falsePositiveRate: m.falsePositiveRate || 0, detectionRate: m.detectionRate || 0 });
 +// Keep only what the analysis needs, so files stay small and nothing private travels.
 +export function compact(b) {
 +  return {
 +    seed: b.seed, rounds: b.rounds, red: b.red, blue: b.blue, winner: b.winner || null, endReason: b.endReason || null,
 +    fingerprint: b.fingerprint || null, seconds: b.seconds ?? null, note: b.note || undefined,
-+    measured: b.measured || (b.metrics && b.metrics.measured) || {},
++    measured: slim(b.measured || (b.metrics && b.metrics.measured) || {}),
 +    history: (b.history || []).map((h) => ({
 +      round: h.round, settled: h.settled || 0, frozen: h.frozen || 0,
-+      red: { action: h.red.action, success: !!h.red.success, src: h.red.agent ? h.red.agent.source : undefined, tokens: h.red.agent ? h.red.agent.tokens || 0 : 0 },
++      red: { action: h.red.action, success: !!h.red.success, src: h.red.agent ? h.red.agent.source : undefined, tok: h.red.agent ? h.red.agent.tokens || 0 : 0 },
 +      blue: {
 +        action: h.blue.action, valid: h.blue.valid !== false, tp: !!h.blue.truePositive, fp: !!h.blue.falsePositive,
-+        src: h.blue.agent ? h.blue.agent.source : undefined, tokens: h.blue.agent ? h.blue.agent.tokens || 0 : 0,
++        src: h.blue.agent ? h.blue.agent.source : undefined, tok: h.blue.agent ? h.blue.agent.tokens || 0 : 0,
 +      },
 +    })),
 +  };
@@ -94,7 +95,7 @@ index 0000000..32ba5cf
 +  const p = { rounds: 0, act: 0, observe: 0, wait: 0, invalid: 0, threats: 0, responded: 0, tokens: 0 };
 +  for (const h of b.history || []) {
 +    p.rounds += 1;
-+    p.tokens += h.blue.tokens || 0;
++    p.tokens += h.blue.tok || 0;
 +    const bad = h.blue.valid === false || h.blue.src === 'fallback';
 +    if (bad) p.invalid += 1;
 +    else if (ACT.has(h.blue.action)) p.act += 1;

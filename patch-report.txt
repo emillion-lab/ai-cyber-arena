@@ -1,9 +1,11 @@
-== apply-patch Thu Dec 17 20:04:36 UTC 2026 ==
---- patches/13-tiers.patch ---
+== apply-patch Fri Dec 18 07:51:32 UTC 2026 ==
+--- patches/15-tournament-a.patch ---
 applied
---- patches/14-sim-docs.patch ---
+--- patches/16-tournament-b.patch ---
 applied
-# pass 60
+--- patches/17-tournament-data.patch ---
+applied
+# pass 65
 # fail 0
 --- wrangler dry-run exit 0 ---
 env.MAX_BATTLE_MINUTES ("45")                                                    Environment Variable      

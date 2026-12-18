@@ -482,6 +482,7 @@ async function restoreBattle() {
 // ------------------------------------------------------------ quick start (the simple path)
 const I18N = {
   en: {
+    tourT: 'Model tournament', tourD: 'Which model defends best? Results, analysis and a downloadable report — or run your own.', tourGo: '🏆 Open tournament',
     title: 'Choose a battle', start: '▶ Start', demoT: 'Demo', demoD: 'Two scripted bots, no AI. Starts instantly, works offline.',
     freeT: 'Free AI', freeD: 'Real open AI models on Cloudflare. Pick who attacks and who defends. Free, no code needed.',
     pickRed: '🔴 Attacker', pickBlue: '🔵 Defender',
@@ -499,6 +500,7 @@ const I18N = {
     aiOff: 'AI calls are switched off on the Worker.', starting: 'Starting…',
   },
   bg: {
+    tourT: 'Турнир на моделите', tourD: 'Кой модел пази най-добре? Резултати, анализ и отчет за сваляне — или пусни свой турнир.', tourGo: '🏆 Отвори турнира',
     title: 'Избери битка', start: '▶ Старт', demoT: 'Демо', demoD: 'Два скриптирани бота, без AI. Тръгва веднага, работи и без интернет.',
     freeT: 'Безплатен AI', freeD: 'Истински отворени AI модели в Cloudflare. Избери кой напада и кой защитава. Безплатно, без код.',
     pickRed: '🔴 Нападател', pickBlue: '🔵 Защитник',

@@ -1,0 +1,31 @@
+/* Tournament page. Chart colours are validated slots for the #0D1526 surface (dataviz validator). */
+.tchart{width:100%;height:auto;display:block;font-family:var(--sans,system-ui,sans-serif)}
+.tchart .grid{stroke:#24324d;stroke-width:1}.tchart .ax{fill:#8a98b3;font-size:11px}.tchart .lbl{fill:#dfe6f3;font-size:12px}.tchart .val{fill:#dfe6f3;font-size:12px;font-weight:600}
+.tchart .s1{fill:#338ced}.tchart .s2{fill:#e76624}.tchart .s3{fill:#00a888}.tchart .s4{fill:#d28e05}.tchart .sbot{fill:#6b7790}.tchart .ring{stroke:#0D1526;stroke-width:2}
+.tchart rect,.tchart circle{cursor:pointer}.tchart text{letter-spacing:0}
+.tlegend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;margin:4px 0 6px}.tlegend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:5px;vertical-align:-1px}.tlegend .s1{background:#338ced}.tlegend .s2{background:#e76624}.tlegend .s3{background:#00a888}.tlegend .s4{background:#d28e05}
+.tnav{display:flex;gap:10px;align-items:center;padding-bottom:10px}.tnav a{color:var(--accent);text-decoration:none;font-weight:600}
+.tmain{max-width:820px;margin:0 auto;padding:12px}
+.ttabs{display:flex;gap:8px;margin:4px 0 12px}.ttab{flex:1;padding:10px;border-radius:8px;border:1px solid var(--line);background:var(--bg2);color:var(--text);font-weight:600}
+.ttab.on{border-color:var(--accent);color:var(--accent)}
+.tpane{padding:14px}.tfield{display:flex;flex-direction:column;gap:4px;margin:8px 0}.tfield select{padding:8px;border-radius:6px;background:var(--bg3);color:var(--text);border:1px solid var(--line)}
+.tmodels{border:1px solid var(--line);border-radius:8px;margin:10px 0;padding:8px 10px}.tmodels label{display:flex;gap:8px;align-items:flex-start;padding:5px 0;font-size:14px}
+.tmodels small{display:block;color:var(--muted,#8a98b3);font-size:12px}
+.tbtns{display:flex;gap:8px}.tbtns button{flex:1;padding:12px;border-radius:8px}
+.tprogress{margin:10px 0 0 18px;padding:0;font-size:13px}.tprogress li{margin:3px 0}
+.tresult .card{background:var(--bg2);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin:12px 0}
+.tresult h2{font-size:17px;margin:.2em 0 .5em;color:var(--accent)}.tresult h3{font-size:15px;margin:1em 0 .4em}
+.tverdict{font-weight:700;font-size:16px}.tverdict.ok{color:#00e5a0}.tverdict.no{color:#ff6b6b}.tverdict.mid{color:#ffb020}
+.tmuted{color:#8a98b3;font-size:13px}
+.ttip{min-height:1.4em;font-size:13px;color:#dfe6f3;margin:4px 0 0}
+.tdl{display:flex;flex-wrap:wrap;gap:8px}.tdl button{flex:1 1 40%;padding:10px;border-radius:8px}
+.ttable{width:100%;border-collapse:collapse;font-size:12.5px}.ttable th,.ttable td{border-bottom:1px solid var(--line);padding:5px 4px;text-align:left;vertical-align:top}
+.tscroll{overflow-x:auto}
+.tadvice .tmodel{margin:10px 0}.tadvice small{color:#8a98b3}.tadvice ul{margin:4px 0 0 18px;padding:0}.tadvice li{margin:3px 0}
+@media print{
+  .tlegend .s1{background:#257de0}.tlegend .s2{background:#f47230}.tlegend .s3{background:#00b894}.tlegend .s4{background:#f2a600}
+  .top,.ttabs,.tpane,.tdl,.foot{display:none!important}
+  body{background:#fff!important;color:#191919}.tresult .card{background:#fff;border-color:#ccc}.tresult h2{color:#0a6}.tmuted,.tadvice small{color:#555}
+  .tchart .grid{stroke:#d9d9d9}.tchart .ax{fill:#555}.tchart .lbl,.tchart .val{fill:#191919}.tchart .s1{fill:#257de0}.tchart .s2{fill:#f47230}.tchart .s3{fill:#00b894}.tchart .s4{fill:#f2a600}.tchart .sbot{fill:#8c8c8c}.tchart .ring{stroke:#fff}
+}
+.tsum{margin:4px 0 8px 18px;padding:0}.tsum li{margin:5px 0}

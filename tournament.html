@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="bg">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AI Cyber Arena — турнир на моделите</title>
+  <meta name="description" content="Controlled tournament of open AI models defending a fictional bank: results, analysis and downloadable report.">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://*.workers.dev https: http://127.0.0.1:8787 http://localhost:8787; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23080D18'/%3E%3Cpath d='M6 8l8 8-8 8' stroke='%23FF4757' stroke-width='3' fill='none'/%3E%3Cpath d='M26 8l-8 8 8 8' stroke='%2300BFFF' stroke-width='3' fill='none'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/style.css?v=20261218a">
+  <link rel="stylesheet" href="css/tournament.css?v=20261218a">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <h1>AI CYBER ARENA</h1>
+    <p class="tag" data-t="tag">ТУРНИР НА МОДЕЛИТЕ</p>
+  </div>
+  <div class="tnav"><a href="./" data-t="back">← Към битките</a> <button id="tLang" class="mini" type="button">EN</button></div>
+</header>
+
+<main class="tmain">
+  <nav class="ttabs" aria-label="Tournament views">
+    <button id="tabOfficial" class="ttab on" type="button" data-t="tabOfficial">Официален турнир</button>
+    <button id="tabMine" class="ttab" type="button" data-t="tabMine">Пусни свой</button>
+  </nav>
+
+  <section id="paneMine" class="panel tpane" hidden>
+    <h2 data-t="mineT">Пусни свой турнир</h2>
+    <p class="hint" data-t="mineD">Избери модели и тест. Битките вървят една след друга през безплатния AI лимит на сайта. Резултатът се показва и анализира тук, като официалния.</p>
+    <label class="tfield"><span data-t="mode">Тест</span>
+      <select id="tMode" autocomplete="off">
+        <option value="defence" data-t="modeDef">Защита срещу бот α (контролиран — сменя се само защитникът)</option>
+        <option value="h2h" data-t="modeH2h">AI срещу AI, всеки с всеки, с размяна на ролите</option>
+      </select>
+    </label>
+    <label class="tfield"><span data-t="seeds">Сценарии</span>
+      <select id="tSeeds" autocomplete="off"><option value="1">1</option><option value="2" selected>2</option><option value="3">3</option></select>
+    </label>
+    <fieldset class="tmodels"><legend data-t="pick">Модели</legend><div id="tModelList"></div></fieldset>
+    <p id="tEstimate" class="qstatus"></p>
+    <div class="tbtns">
+      <button id="tRun" class="primary" type="button" data-t="run">▶ Старт на турнира</button>
+      <button id="tStop" class="danger" type="button" data-t="stop" disabled>СТОП</button>
+    </div>
+    <ol id="tProgress" class="tprogress"></ol>
+  </section>
+
+  <section id="tResult" class="tresult" aria-live="polite">
+    <p id="tLoading" class="hint" data-t="loading">Зареждам резултатите…</p>
+  </section>
+</main>
+
+<footer class="foot">
+  <p data-t="sim">Само симулация. Банката, клиентите и парите са измислени. Моделите избират символични действия, двигателят решава резултата. Тежестите на моделите не се обучават.</p>
+  <p>AI Cyber Arena · by Emil Mihov · <a href="https://github.com/emillion-lab/ai-cyber-arena">source on GitHub</a> · MIT License</p>
+</footer>
+<script type="module" src="js/tournament-ui.js?v=20261218a"></script>
+</body>
+</html>

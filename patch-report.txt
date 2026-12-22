@@ -1,20 +1,28 @@
-== apply-patch Fri Dec 18 07:51:32 UTC 2026 ==
---- patches/15-tournament-a.patch ---
+== apply-patch Tue Dec 22 17:16:33 UTC 2026 ==
+--- patches/18-bggpt-agents.patch ---
 applied
---- patches/16-tournament-b.patch ---
+--- patches/18-bggpt-config.patch ---
 applied
---- patches/17-tournament-data.patch ---
+--- patches/18-bggpt-providers.patch ---
 applied
-# pass 65
+--- patches/18-bggpt-router.patch ---
+applied
+--- patches/18-bggpt-wrangler.patch ---
+applied
+--- patches/19-bggpt-web.patch ---
+applied
+--- patches/20-bggpt-tests.patch ---
+applied
+# pass 71
 # fail 0
 --- wrangler dry-run exit 0 ---
-env.MAX_BATTLE_MINUTES ("45")                                                    Environment Variable      
-env.MAX_REAL_BATTLES_PER_DAY ("40")                                              Environment Variable      
 env.MAX_FREE_AI_ROUNDS_PER_DAY ("150")                                           Environment Variable      
 env.RATE_LIMIT_PER_MINUTE ("60")                                                 Environment Variable      
 env.REQUEST_TIMEOUT_MS ("45000")                                                 Environment Variable      
 env.ANTHROPIC_MODELS ("")                                                        Environment Variable      
 env.OPENAI_MODELS ("")                                                           Environment Variable      
+env.BGGPT_MODELS ("BgGPT-4-Q3.8-27B,BgGPT-4-G4-31B,bggpt...")                    Environment Variable      
+env.BGGPT_PUBLIC ("false")                                                       Environment Variable      
 env.WORKERS_AI_MODELS ("@cf/openai/gpt-oss-120b,@cf/meta/llam...")               Environment Variable      
 env.DEFAULT_ANTHROPIC_MODEL ("")                                                 Environment Variable      
 env.DEFAULT_OPENAI_MODEL ("")                                                    Environment Variable      

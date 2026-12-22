@@ -1,8 +1,8 @@
 // Tournament page: shows the official tournament, lets a visitor run their own, and exports
 // the results (HTML report with charts and analysis, CSV, JSON, print → PDF).
-import { analyse, toCSV, reportHTML, chartKeep, chartSize, chartMix, tableHTML, adviceHTML, h2hHTML, compact } from './tournament.js?v=20261218a';
+import { analyse, toCSV, reportHTML, chartKeep, chartSize, chartMix, tableHTML, adviceHTML, h2hHTML, compact } from './tournament.js?v=20261222a';
 import { ArenaAPI, RemoteRunner } from './api.js?v=20261217e';
-import { MODEL_INFO, agentMeta } from './story.js?v=20261218a';
+import { MODEL_INFO, agentMeta } from './story.js?v=20261222a';
 
 const $ = (id) => document.getElementById(id);
 const DEFAULT_WORKER = 'https://ai-cyber-arena.mihov-emil.workers.dev';

@@ -41,6 +41,8 @@
     // Optional allow-lists. Empty = models are read live from each provider's /v1/models.
     "ANTHROPIC_MODELS": "",
     "OPENAI_MODELS": "",
+    "BGGPT_MODELS": "BgGPT-4-Q3.8-27B,BgGPT-4-G4-31B,bggpt-gemma-3-27b-fp8",
+    "BGGPT_PUBLIC": "false",
     // Workers AI models offered in the page (first one is the default). Check names in the Workers AI catalog.
     "WORKERS_AI_MODELS": "@cf/openai/gpt-oss-120b,@cf/meta/llama-4-scout-17b-16e-instruct,@cf/openai/gpt-oss-20b,@cf/google/gemma-4-26b-a4b-it,@cf/meta/llama-3.3-70b-instruct-fp8-fast,@cf/mistralai/mistral-small-3.1-24b-instruct,@cf/zai-org/glm-4.7-flash,@cf/ibm-granite/granite-4.0-h-micro",
     "DEFAULT_ANTHROPIC_MODEL": "",

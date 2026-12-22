@@ -17,29 +17,34 @@ export const MODEL_INFO = {
   '@cf/mistralai/mistral-small-3.1-24b-instruct': { name: 'Mistral Small 3.1', maker: 'Mistral', year: 2025, total: 24, active: 24, arch: 'dense', kind: 'instruct' },
   '@cf/zai-org/glm-4.7-flash': { name: 'GLM 4.7 Flash', maker: 'Zhipu AI', year: 2026, total: 31, active: 3, arch: 'moe', kind: 'reasoning' },
   '@cf/ibm-granite/granite-4.0-h-micro': { name: 'Granite 4 Micro', maker: 'IBM', year: 2025, total: 3, active: 3, arch: 'hybrid', kind: 'instruct' },
+  // INSAIT BgGPT via its own API (models.bggpt.ai): Bulgarian-adapted. BgGPT 4 released 21.12.2026,
+  // 27.8B on Qwen 3.8 and 31.3B on Gemma 4, both reasoning; dense or MoE is not published.
+  'BgGPT-4-Q3.8-27B': { name: 'BgGPT 4 · Qwen 3.8', maker: 'INSAIT', year: 2026, total: 27.8, active: null, arch: 'unknown', kind: 'reasoning' },
+  'BgGPT-4-G4-31B': { name: 'BgGPT 4 · Gemma 4', maker: 'INSAIT', year: 2026, total: 31.3, active: null, arch: 'unknown', kind: 'reasoning' },
+  'bggpt-gemma-3-27b-fp8': { name: 'BgGPT 3 · Gemma 3', maker: 'INSAIT', year: 2026, total: 27, active: 27, arch: 'dense', kind: 'instruct' },
 };
 export const MODEL_NAMES = Object.fromEntries(Object.entries(MODEL_INFO).map(([k, v]) => [k, `${v.name} (${v.maker})`]));
 // Weight class by total size: 3 heavy (70B+), 2 middle (10-69B), 1 light (<10B).
 export const weightClass = (info) => (!info ? 0 : info.total >= 70 ? 3 : info.total >= 10 ? 2 : 1);
 const CLASS = { en: ['', 'light', 'middle', 'heavy'], bg: ['', 'лека', 'средна', 'тежка'] };
-const ARCH = { en: { moe: 'MoE', dense: 'dense', hybrid: 'hybrid Mamba' }, bg: { moe: 'MoE', dense: 'плътен', hybrid: 'хибрид Mamba' } };
+const ARCH = { en: { moe: 'MoE', dense: 'dense', hybrid: 'hybrid Mamba', unknown: 'architecture not published' }, bg: { moe: 'MoE', dense: 'плътен', hybrid: 'хибрид Mamba', unknown: 'архитектурата не е публикувана' } };
 const KIND = { en: { reasoning: 'thinks first', instruct: 'answers directly' }, bg: { reasoning: 'мисли преди отговор', instruct: 'отговаря директно' } };
 
 // One line of facts, e.g. "heavy · 117B (5.1B active) · MoE · thinks first · 2025".
 export function agentMeta(a, lang = 'en', short = false) {
-  const i = a && a.provider === 'workers-ai' ? MODEL_INFO[a.model] : null;
+  const i = a && (a.provider === 'workers-ai' || a.provider === 'bggpt') ? MODEL_INFO[a.model] : null;
   if (!i) return '';
   const L = lang === 'bg' ? 'bg' : 'en';
   const cls = `${CLASS[L][weightClass(i)]}${L === 'bg' ? ' категория' : ' weight'}`;
   if (short) return `${CLASS[L][weightClass(i)]} · ${i.total}B · ${KIND[L][i.kind]} · ${i.year}`;
-  const act = i.active === i.total ? '' : ` (${i.active}B ${L === 'bg' ? 'активни' : 'active'})`;
+  const act = !i.active || i.active === i.total ? '' : ` (${i.active}B ${L === 'bg' ? 'активни' : 'active'})`;
   return `${cls} · ${i.total}B${act} · ${ARCH[L][i.arch]} · ${KIND[L][i.kind]} · ${i.year}`;
 }
 
 export function agentName(a, lang = 'en') {
   if (!a) return '—';
   if (a.provider === 'demo') return lang === 'bg' ? `Скриптиран бот ${a.model === 'alpha' ? 'α' : 'β'} (не е AI)` : `Scripted bot ${a.model === 'alpha' ? 'α' : 'β'} (not AI)`;
-  if (a.provider === 'workers-ai') return MODEL_NAMES[a.model] || String(a.model).split('/').pop();
+  if (a.provider === 'workers-ai' || a.provider === 'bggpt') return MODEL_NAMES[a.model] || String(a.model).split('/').pop();
   const own = a.key === 'user' ? (lang === 'bg' ? ' · твой ключ' : ' · your key') : '';
   return `${a.provider === 'anthropic' ? 'Claude' : 'GPT'} ${a.model}${own}`;
 }
@@ -80,7 +85,8 @@ const TXT = {
 export function upset(cfg, winner) {
   if (!cfg || !winner) return null;
   const w = MODEL_INFO[cfg[winner].model]; const l = MODEL_INFO[cfg[winner === 'red' ? 'blue' : 'red'].model];
-  if (cfg.red.provider !== 'workers-ai' || cfg.blue.provider !== 'workers-ai' || !w || !l) return null;
+  const open = (a) => a.provider === 'workers-ai' || a.provider === 'bggpt';
+  if (!open(cfg.red) || !open(cfg.blue) || !w || !l) return null;
   if (weightClass(w) < weightClass(l)) return { kind: 'upsetSize', w: w.name, l: l.name, wb: w.total, lb: l.total };
   if (w.year < l.year) return { kind: 'upsetAge', w: w.name, l: l.name, wy: w.year, ly: l.year };
   return null;

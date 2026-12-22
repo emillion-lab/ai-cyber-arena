@@ -2,7 +2,7 @@
 import { replay, actionLog, historyToCSV, fingerprint, ENGINE_VERSION, ROUND_OPTIONS } from '../shared/arena.js';
 import { LocalRunner, RemoteRunner, ArenaAPI, label, explain } from './api.js?v=20261217e';
 import { renderSnapshot, renderEmpty, setNotice, renderChampionship } from './ui.js?v=20261217e';
-import { renderStory, agentName, agentMeta } from './story.js?v=20261217e';
+import { renderStory, agentName, agentMeta } from './story.js?v=20261222a';
 
 const $ = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -14,6 +14,7 @@ const LS_BATTLE = 'arena.lastBattle'; // battle id + per-battle token only (no A
 const PROVIDERS = [
   ['anthropic', 'Claude (Anthropic API)'],
   ['openai', 'GPT (OpenAI API)'],
+  ['bggpt', 'BgGPT (INSAIT API)'],
   ['workers-ai', 'Open model (Cloudflare Workers AI, free)'],
   ['demo-alpha', 'DEMO-α · scripted, not AI'],
   ['demo-beta', 'DEMO-β · scripted, not AI'],
@@ -32,8 +33,8 @@ const app = {
   looping: false,
   champ: null,
   champStop: false,
-  models: { anthropic: [], openai: [], 'workers-ai': [] },
-  defaults: { anthropic: '', openai: '', 'workers-ai': '' },
+  models: { anthropic: [], openai: [], 'workers-ai': [], bggpt: [] },
+  defaults: { anthropic: '', openai: '', 'workers-ai': '', bggpt: '' },
   accessCode: '', // memory only
   userKeys: {}, // visitor's own API keys: memory only, never stored
 };
@@ -54,8 +55,10 @@ function readConfig() {
   };
 }
 const isReal = (cfg) => cfg.red.provider !== 'demo' || cfg.blue.provider !== 'demo';
-// Only Claude/GPT cost money and need the access code; free open models (Workers AI) do not.
-const paidSide = (a) => ['anthropic', 'openai'].includes(a.provider) && a.key !== 'user';
+// Claude/GPT cost money and need the access code; free open models (Workers AI) do not.
+// BgGPT runs on the operator's INSAIT key: code needed unless the Worker opened it (bggptPublic).
+const bgOpen = () => !!(app.workerStatus && app.workerStatus.bggptPublic);
+const paidSide = (a) => (['anthropic', 'openai'].includes(a.provider) || (a.provider === 'bggpt' && !bgOpen())) && a.key !== 'user';
 const isPaid = (cfg) => paidSide(cfg.red) || paidSide(cfg.blue);
 const usesOwnKey = (cfg) => cfg.red.key === 'user' || cfg.blue.key === 'user';
 
@@ -106,7 +109,7 @@ function updateBadge() {
   const cfg = shown ? app.snap.config : readConfig();
   const badge = $('modeBadge');
   if (isReal(cfg)) {
-    const name = (a) => ({ anthropic: 'CLAUDE', openai: 'GPT', 'workers-ai': 'OPEN MODEL', demo: 'SCRIPTED DEMO' }[a.provider]) + (a.key === 'user' ? ' (YOUR KEY)' : '');
+    const name = (a) => ({ anthropic: 'CLAUDE', openai: 'GPT', 'workers-ai': 'OPEN MODEL', bggpt: 'BGGPT', demo: 'SCRIPTED DEMO' }[a.provider]) + (a.key === 'user' ? ' (YOUR KEY)' : '');
     badge.className = 'badge real';
     badge.textContent = `REAL AI · ${name(cfg.red)} vs ${name(cfg.blue)}`;
   } else {
@@ -426,7 +429,7 @@ async function connect() {
     const d = st.data;
     const lines = [
       `Worker v${d.version} · AI calls ${d.aiEnabled ? 'ENABLED' : 'DISABLED (kill switch)'}`,
-      `Providers: Claude ${d.providers.anthropic ? 'yes' : 'no'} · GPT ${d.providers.openai ? 'yes' : 'no'} · Workers AI ${d.providers['workers-ai'] ? 'yes (free)' : 'no'} · access control ${d.accessControl ? 'on' : 'NOT CONFIGURED (AI calls refused)'}`,
+      `Providers: Claude ${d.providers.anthropic ? 'yes' : 'no'} · GPT ${d.providers.openai ? 'yes' : 'no'} · Workers AI ${d.providers['workers-ai'] ? 'yes (free)' : 'no'} · BgGPT ${d.providers.bggpt ? (d.bggptPublic ? 'yes (open)' : 'yes (code)') : 'no'} · access control ${d.accessControl ? 'on' : 'NOT CONFIGURED (AI calls refused)'}`,
       `Limits: ${d.limits.maxTokensPerBattle} tokens/battle, $${d.limits.maxCostPerBattleUSD}/battle, $${d.limits.maxCostPerDayUSD}/day, ${d.limits.maxBattleMinutes} min/battle`,
       `Prices configured for: ${d.limits.pricingConfiguredFor.join(', ') || 'none (costs shown as unknown)'}`,
       `Today: ${d.today.tokens} tokens, ≈ $${d.today.costUSD.toFixed(4)}, ${d.today.realBattles} real battles`,
@@ -438,9 +441,10 @@ async function connect() {
         app.models = m.data.models;
         app.defaults = m.data.defaults;
         app.models['workers-ai'] = app.models['workers-ai'] || [];
+        app.models.bggpt = app.models.bggpt || [];
         modelsLoaded = true;
         app.paidAccess = !!m.data.paidAccess;
-        lines.push(`Models: Claude ${app.models.anthropic.length} · GPT ${app.models.openai.length} · Workers AI ${app.models['workers-ai'].length} (free open models)`);
+        lines.push(`Models: Claude ${app.models.anthropic.length} · GPT ${app.models.openai.length} · Workers AI ${app.models['workers-ai'].length} (free open models) · BgGPT ${app.models.bggpt.length}`);
         if (!m.data.paidAccess) lines.push('Claude/GPT model lists need the access code.');
       }
     }
@@ -493,7 +497,7 @@ const I18N = {
     ownReady: 'Key works · choose the fighters (open models are free)', ownRestore: 'Restored your battle. Your key was not kept: enter it in “Your API key”, press Load models, then RESUME.',
     paidT: 'Claude vs GPT', paidD: 'The paid models from Anthropic and OpenAI.',
     remember: 'Remember on this device', codePh: 'Access code', pause: 'PAUSE', resume: 'RESUME', stop: 'STOP', new: 'NEW BATTLE',
-    advanced: '⚙ Advanced settings', needCode: 'Claude vs GPT costs money: enter the access code once, then press Start.', wrongCode: 'Access code is wrong.', freeLimit: 'Free AI limit for today is used up. Try again tomorrow — Demo still works.',
+    advanced: '⚙ Advanced settings', needCode: 'Claude vs GPT costs money: enter the access code once, then press Start.', bgNeedCode: 'BgGPT runs on the owner\'s INSAIT key: enter the access code once, then press Start.', wrongCode: 'Access code is wrong.', freeLimit: 'Free AI limit for today is used up. Try again tomorrow — Demo still works.',
     checking: 'Checking the Worker…', noWorker: 'The Worker is not reachable right now. Demo still works.',
     freeReady: 'Ready · free', paidNoKeys: 'Not available: the Claude and GPT API keys are not set on the Worker.',
     paidOne: 'Only one key is set — use Advanced settings to play it against a bot.', paidReady: 'Ready · paid per use',
@@ -511,7 +515,7 @@ const I18N = {
     ownReady: 'Ключът работи · избери бойците (отворените модели са безплатни)', ownRestore: 'Битката е възстановена. Ключът не се пази: въведи го в „Твой API ключ“, натисни Зареди моделите, после ПРОДЪЛЖИ.',
     paidT: 'Claude срещу GPT', paidD: 'Платените модели на Anthropic и OpenAI.',
     remember: 'Запомни на това устройство', codePh: 'Код за достъп', pause: 'ПАУЗА', resume: 'ПРОДЪЛЖИ', stop: 'СТОП', new: 'НОВА БИТКА',
-    advanced: '⚙ Разширени настройки', needCode: 'Claude срещу GPT струва пари: въведи кода веднъж и натисни Старт.', wrongCode: 'Грешен код за достъп.', freeLimit: 'Безплатният AI лимит за днес е изчерпан. Опитай утре — Демото работи.',
+    advanced: '⚙ Разширени настройки', needCode: 'Claude срещу GPT струва пари: въведи кода веднъж и натисни Старт.', bgNeedCode: 'BgGPT работи с ключа на собственика към INSAIT: въведи кода за достъп веднъж и натисни Старт.', wrongCode: 'Грешен код за достъп.', freeLimit: 'Безплатният AI лимит за днес е изчерпан. Опитай утре — Демото работи.',
     checking: 'Проверявам Worker-а…', noWorker: 'Worker-ът не отговаря в момента. Демото работи.',
     freeReady: 'Готово · безплатно', paidNoKeys: 'Не е налично: ключовете за Claude и GPT не са сложени в Worker-а.',
     paidOne: 'Сложен е само единият ключ — пусни го срещу бот от Разширени настройки.', paidReady: 'Готово · плаща се на употреба',
@@ -594,8 +598,19 @@ async function quickStart(preset) {
   } else if (preset === 'D') {
     setNotice(t('starting'), true);
     if (!(app.models['workers-ai'] || []).length) { await connect(); fillFreePickers(); }
-    if ($('qRedModel').value) PRESETS.D.redModel = $('qRedModel').value;
-    if ($('qBlueModel').value) PRESETS.D.blueModel = $('qBlueModel').value;
+    for (const role of ['red', 'blue']) {
+      const v = $(`q${role === 'red' ? 'Red' : 'Blue'}Model`).value;
+      if (!v) continue;
+      const a = freeAgent(v);
+      PRESETS.D[role] = a.provider;
+      PRESETS.D[`${role}Model`] = a.model;
+    }
+    if (paidSide({ provider: PRESETS.D.red }) || paidSide({ provider: PRESETS.D.blue })) {
+      // BgGPT on the operator key: same access code as the paid card
+      const code = $('accessCode').value || $('qCode').value.trim();
+      if (!code) { $('qCodeRow').hidden = false; $('qCode').focus(); setNotice(t('bgNeedCode')); return; }
+      $('accessCode').value = code;
+    }
   }
   if (app.status === 'finished') { app.runner = null; app.snap = null; app.status = 'idle'; }
   applyPreset(preset);
@@ -608,13 +623,21 @@ async function quickStart(preset) {
 }
 
 // ---- free open-model pickers
+// Option value: the model id for Workers AI, "bggpt|<model>" for BgGPT.
+const freeValue = (a) => (a.provider === 'bggpt' ? `bggpt|${a.model}` : a.model);
+const freeAgent = (v) => (String(v).startsWith('bggpt|') ? { provider: 'bggpt', model: String(v).slice(6) } : { provider: 'workers-ai', model: String(v) });
 function fillFreePickers() {
-  const list = app.models['workers-ai'] || [];
+  const list = [...(app.models['workers-ai'] || []).map((m) => ({ provider: 'workers-ai', model: m })), ...(app.models.bggpt || []).map((m) => ({ provider: 'bggpt', model: m }))];
+  const lock = bgOpen() ? '' : ` · ${lang === 'bg' ? 'с код' : 'needs code'}`;
   for (const [id, want] of [['qRedModel', PRESETS.D.redModel], ['qBlueModel', PRESETS.D.blueModel]]) {
     const sel = $(id);
     const prev = sel.value || want;
-    sel.replaceChildren(...list.map((m) => { const a = { provider: 'workers-ai', model: m }; const meta = agentMeta(a, lang, true); return new Option(meta ? `${agentName(a, lang)} · ${meta}` : agentName(a, lang), m); }));
-    if (list.includes(prev)) sel.value = prev;
+    sel.replaceChildren(...list.map((a) => {
+      const meta = agentMeta(a, lang, true);
+      const label = (meta ? `${agentName(a, lang)} · ${meta}` : agentName(a, lang)) + (a.provider === 'bggpt' ? lock : '');
+      return new Option(label, freeValue(a));
+    }));
+    if (list.some((a) => freeValue(a) === prev)) sel.value = prev;
   }
 }
 

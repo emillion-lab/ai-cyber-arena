@@ -1,0 +1,42 @@
+diff --git a/worker/src/agents.js b/worker/src/agents.js
+index 59dca79..d802f9c 100644
+--- a/worker/src/agents.js
++++ b/worker/src/agents.js
+@@ -5,7 +5,7 @@
+ import { RED_ACTIONS, BLUE_ACTIONS, SIGNALS } from '../../shared/arena.js';
+ import { decisionSchema, parseDecision, sanitizeText } from '../../shared/schema.js';
+ import { demoRed, demoBlue } from '../../shared/demo-agents.js';
+-import { callAnthropic, callOpenAI, callWorkersAI } from './providers.js';
++import { callAnthropic, callOpenAI, callWorkersAI, callBgGPT } from './providers.js';
+ 
+ const catalog = (role) => Object.entries(role === 'red' ? RED_ACTIONS : BLUE_ACTIONS).map(([id, a]) => (
+   role === 'red'
+@@ -47,7 +47,7 @@ export function buildPrompt(role, obs, extra = {}) {
+   return { system, user };
+ }
+ 
+-const PROVIDERS = { anthropic: callAnthropic, openai: callOpenAI, 'workers-ai': callWorkersAI };
++const PROVIDERS = { anthropic: callAnthropic, openai: callOpenAI, 'workers-ai': callWorkersAI, bggpt: callBgGPT };
+ 
+ /**
+  * Ask one agent for a decision.
+@@ -60,8 +60,8 @@ export async function decide({ role, agent, observation, env, cfg, signal, fetch
+   }
+   const call = PROVIDERS[agent.provider];
+   // key:'user' → the visitor's own key for this request only; otherwise the Worker secret
+-  const keys = agent.key === 'user' ? (userKeys || {}) : { anthropic: env.ANTHROPIC_API_KEY, openai: env.OPENAI_API_KEY };
+-  const apiKey = agent.provider === 'anthropic' ? keys.anthropic : keys.openai;
++  const keys = agent.key === 'user' ? (userKeys || {}) : { anthropic: env.ANTHROPIC_API_KEY, openai: env.OPENAI_API_KEY, bggpt: env.BGGPT_API_KEY };
++  const apiKey = keys[agent.provider];
+   const { system, user } = buildPrompt(role, observation, extra);
+   const usage = { input: 0, output: 0, requests: 0 };
+   let lastError = null;
+@@ -84,6 +84,8 @@ export async function decide({ role, agent, observation, env, cfg, signal, fetch
+       lastError = e && e.message ? e.message : 'provider_error';
+       if (e && e.kind === 'aborted') throw e;
+       if (!(e && e.retryable)) break;
++      // a rate limit (BgGPT: 20 requests per minute) clears after a short pause, not at once
++      if (e.status === 429 && attempt < 2) await new Promise((r) => setTimeout(r, 3000));
+     }
+   }
+   return {

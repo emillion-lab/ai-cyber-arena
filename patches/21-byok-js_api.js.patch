@@ -1,0 +1,12 @@
+diff --git a/js/api.js b/js/api.js
+index c86932b..a3972a0 100644
+--- a/js/api.js
++++ b/js/api.js
+@@ -60,6 +60,7 @@ export class ArenaAPI {
+     if (token) headers['X-Battle-Token'] = token;
+     if (this.userKeys && this.userKeys.anthropic) headers['X-User-Anthropic-Key'] = this.userKeys.anthropic;
+     if (this.userKeys && this.userKeys.openai) headers['X-User-OpenAI-Key'] = this.userKeys.openai;
++    if (this.userKeys && this.userKeys.bggpt) headers['X-User-BgGPT-Key'] = this.userKeys.bggpt;
+     let res;
+     try {
+       res = await fetch(this.base + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs) });

@@ -9,7 +9,7 @@ import {
   RED_ACTIONS, BLUE_ACTIONS, SIGNALS,
 } from '../shared/arena.js';
 import { buildPrompt } from '../shared/prompt.js';
-import { agentName, agentMeta } from './story.js?v=20261223e';
+import { agentName, agentMeta } from './story.js?v=20261223f';
 
 export const HISTORY_LIMIT = 20;
 const agentKey = (a) => `${a.provider}:${a.model}`;

@@ -2,9 +2,10 @@
 // seeing how its previous turn went, and the arena shows those notes to it again on later turns.
 //   off   - no notes (default)
 //   turn  - lessons from the previous turns of this battle
-//   diary - the same, plus notes kept from earlier battles
+//   diary - the same, plus notes kept from earlier battles (this browser)
+//   file  - the same, plus the shared lesson file data/lessons.json
 
-export const LEARN_MODES = ['off', 'turn', 'diary'];
+export const LEARN_MODES = ['off', 'turn', 'diary', 'file'];
 export const NOTE_MAX = 220;
 export const DIARY_MAX = 8;
 
@@ -28,7 +29,7 @@ export function addNotes(state, obs, role) {
   const mode = state.learning ? state.learning[role] : 'off';
   if (mode === 'off') return obs;
   obs.lessonsFromThisBattle = state.history.map((h) => h[role].lesson).filter(Boolean).slice(-5);
-  if (mode === 'diary') obs.notesFromEarlierBattles = [...state.diary[role]];
+  if (mode === 'diary' || mode === 'file') obs.notesFromEarlierBattles = [...state.diary[role]];
   const last = state.history[state.history.length - 1];
   if (role === 'blue' && last) {
     obs.lastTurnOutcome = { action: last.blue.action, target: last.blue.target, moneyStoppedEUR: last.frozen, moneyLostEUR: last.settled };

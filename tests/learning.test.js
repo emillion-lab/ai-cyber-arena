@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createBattle, startRound, applyRed, applyBlue, redObservation, blueObservation, fingerprint } from '../shared/arena.js';
@@ -82,4 +83,16 @@ test('worker: the lesson of turn 1 reaches the same model on turn 2, and is expo
   assert.deepEqual(Object.keys(out.diary), ['blue|x']);
   const rec = reconstructTurns({ view: battle.view, config: battle.config });
   assert.ok(rec.verified && rec.turns[1].blue.user.includes('BLUE-NOTE'));
+});
+
+test('the shared lesson file is valid, fits the limits and reaches the chosen side only', () => {
+  const file = JSON.parse(readFileSync(new URL('../data/lessons.json', import.meta.url)));
+  const clean = cleanDiary(file);
+  assert.deepEqual(clean.blue, file.blue);
+  assert.deepEqual(clean.red, file.red);
+  const s = createBattle({ seed: 'l4', rounds: 5, learning: { red: 'off', blue: 'file' }, diary: clean });
+  startRound(s);
+  assert.equal(redObservation(s).notesFromEarlierBattles, undefined);
+  applyRed(s, { action: 'RECON' });
+  assert.deepEqual(blueObservation(s).notesFromEarlierBattles, file.blue);
 });

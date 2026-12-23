@@ -105,9 +105,10 @@
 <section class="controls">
   <div class="ctrl-group learnbar">
     <strong data-i="learnT">🧠 Learning (optional)</strong>
-    <label class="qpick"><span data-i="learnRedL">Attacker learns</span> <select id="learnRed" autocomplete="off"><option value="off" data-i="lOff">No lessons</option><option value="turn" data-i="lTurn">From the previous turn</option><option value="diary" data-i="lDiary">Turns + diary between battles</option></select></label>
-    <label class="qpick"><span data-i="learnBlueL">Defender learns</span> <select id="learnBlue" autocomplete="off"><option value="off" data-i="lOff">No lessons</option><option value="turn" data-i="lTurn">From the previous turn</option><option value="diary" data-i="lDiary">Turns + diary between battles</option></select></label>
+    <label class="qpick"><span data-i="learnRedL">Attacker learns</span> <select id="learnRed" autocomplete="off"><option value="off" data-i="lOff">No lessons</option><option value="turn" data-i="lTurn">From the previous turn</option><option value="diary" data-i="lDiary">Turns + diary between battles</option><option value="file" data-i="lFile">Turns + lesson file (all battles)</option></select></label>
+    <label class="qpick"><span data-i="learnBlueL">Defender learns</span> <select id="learnBlue" autocomplete="off"><option value="off" data-i="lOff">No lessons</option><option value="turn" data-i="lTurn">From the previous turn</option><option value="diary" data-i="lDiary">Turns + diary between battles</option><option value="file" data-i="lFile">Turns + lesson file (all battles)</option></select></label>
     <p class="qnote"><span data-i="learnNote">Models do not retrain: they re-read their own short notes. Scripted demo bots do not learn. Notes in the diary:</span> <b id="learnCount">0</b></p>
+    <a class="mini" href="data/lessons.json" target="_blank" rel="noopener" data-i="learnFileL">See the lesson file</a>
     <button id="learnExport" class="mini" type="button" data-i="learnExportL">⬇ Download lessons (JSON)</button>
     <button id="learnClear" class="mini" type="button" data-i="learnClearL">Clear diary</button>
   </div>
@@ -259,6 +260,6 @@
   <p>AI Cyber Arena · by Emil Mihov · <a href="https://github.com/emillion-lab/ai-cyber-arena">source on GitHub</a> · MIT License</p>
 </footer>
 
-<script type="module" src="js/app.js?v=20261223e"></script>
+<script type="module" src="js/app.js?v=20261223f"></script>
 </body>
 </html>

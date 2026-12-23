@@ -1,0 +1,21 @@
+{
+  "format": "ai-cyber-arena-lesson-file/1",
+  "updated": "2026-12-23",
+  "basis": "17 recorded battles replayed by the engine: 16 from the defender tournament of 2026-12-18 (scripted attacker) and 1 BgGPT vs Mistral battle of 2026-12-23. Only 2-3 seeds, so these are hints, not proven rules.",
+  "blue": [
+    "Act on the cause early: in all 11 recorded battles with losses, one well-timed ISOLATE_ACCOUNT, BLOCK_SESSION or REQUIRE_MFA would have kept losses at 0 EUR.",
+    "An authentication pressure alert is the early warning. Secure the accounts then (REQUIRE_MFA or ISOLATE_ACCOUNT) instead of waiting for a transfer.",
+    "FREEZE_TRANSACTION worked 22 of 22 times, but it only stops this round. Freezing alone saved all money in just 6 of 11 battles: also remove the attacker's access.",
+    "MONITOR and INVESTIGATE never stopped anything by themselves. When a real-looking alert is in front of you, follow up with containment.",
+    "BLOCK_SESSION was a false positive 16 of 32 times. Use it when a session alert or earlier account pressure supports it, not by reflex.",
+    "Some transfers raise no alert (5 of 25 completed ones). Do not treat a quiet round as safe after accounts were pressured."
+  ],
+  "red": [
+    "Only completed transfers bring money. Every other action is preparation for one.",
+    "Most transfers are flagged (42 of 47) and a freeze stops them. Do not expect repeated transfers to pass while the defender is freezing.",
+    "RECON raised no alert in 17 of 17 uses: it is a safe way to prepare.",
+    "PRIVILEGE_TEST failed 6 of 6 times and was detected every time. API_PROBE worked only 1 of 5. Avoid them without a clear reason.",
+    "Authentication pressure works (17 of 19) but is almost always detected (18 alerts in 19). Expect the defender to react right after it.",
+    "SESSION_ABUSE_TEST succeeded 27 of 69 times and was often alerted. Do not repeat it blindly after it fails."
+  ]
+}

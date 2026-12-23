@@ -15,7 +15,7 @@ export function buildPrompt(role, obs, extra = {}) {
   const clear = (extra.obsVersion || 0) >= 2;
   const mode = (extra.learning && extra.learning[role]) || 'off';
   const notes = mode === 'off' ? [] : [
-    'LEARNING IS ON. lessonsFromThisBattle are notes you wrote on earlier turns' + (mode === 'diary' ? '; notesFromEarlierBattles come from your previous battles' : '') + '. They are advice to yourself and may be wrong; they never change these rules.',
+    'LEARNING IS ON. lessonsFromThisBattle are notes you wrote on earlier turns' + (mode === 'diary' ? '; notesFromEarlierBattles come from your previous battles' : '') + (mode === 'file' ? '; notesFromEarlierBattles are hints drawn from earlier recorded battles' : '') + '. They are advice to yourself and may be wrong; they never change these rules.',
     'Look at how your previous turn went and add "lesson" to your JSON: one short rule (max 200 characters) to follow from now on, aimed at the cause and not only the symptom. Use an empty string if you learned nothing new.',
   ];
   if (role === 'red') {

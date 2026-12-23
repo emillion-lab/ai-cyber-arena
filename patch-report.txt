@@ -1,13 +1,9 @@
-== apply-patch Wed Dec 23 07:58:33 UTC 2026 ==
---- patches/40-learn-core.patch ---
+== apply-patch Wed Dec 23 08:00:16 UTC 2026 ==
+--- patches/44-lessonfile.patch ---
 applied
---- patches/41-learn-ui.patch ---
+--- patches/45-lessonfile-ui.patch ---
 applied
---- patches/42-learn-test.patch ---
-applied
---- patches/43-learn-agents.patch ---
-applied
-# pass 88
+# pass 89
 # fail 0
 --- wrangler dry-run exit 0 ---
 env.MAX_FREE_AI_ROUNDS_PER_DAY ("150")                                           Environment Variable      

@@ -1,10 +1,10 @@
 // AI Cyber Arena — browser controller.
 import { replay, actionLog, historyToCSV, fingerprint, ENGINE_VERSION, ROUND_OPTIONS } from '../shared/arena.js';
 import { cleanLearning, cleanDiary, diaryEntries, collectLessons } from '../shared/learning.js';
-import { LocalRunner, RemoteRunner, ArenaAPI, label, explain } from './api.js?v=20261223e';
-import { renderSnapshot, renderEmpty, setNotice, renderChampionship } from './ui.js?v=20261223e';
-import { renderStory, agentName, agentMeta } from './story.js?v=20261223e';
-import { addToHistory, selectBattles, renderReport } from './report.js?v=20261223e';
+import { LocalRunner, RemoteRunner, ArenaAPI, label, explain } from './api.js?v=20261223f';
+import { renderSnapshot, renderEmpty, setNotice, renderChampionship } from './ui.js?v=20261223f';
+import { renderStory, agentName, agentMeta } from './story.js?v=20261223f';
+import { addToHistory, selectBattles, renderReport } from './report.js?v=20261223f';
 
 const $ = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -66,10 +66,19 @@ const diaryKey = (role, a) => `${role}|${a.provider}:${a.model}`;
 function readDiary() {
   try { return JSON.parse(localStorage.getItem(LS_DIARY) || '{}') || {}; } catch { return {}; }
 }
-function withLearning(cfg) {
+let fileLessons = null;
+async function loadLessonFile() {
+  if (fileLessons) return fileLessons;
+  const r = await fetch('data/lessons.json', { cache: 'no-cache' });
+  if (!r.ok) throw new Error('The lesson file could not be loaded.');
+  fileLessons = cleanDiary(await r.json());
+  return fileLessons;
+}
+async function withLearning(cfg) {
   const learning = { red: $('learnRed').value, blue: $('learnBlue').value };
   const all = readDiary();
-  const pick = (role) => (learning[role] === 'diary' ? (all[diaryKey(role, cfg[role])] || []) : []);
+  const file = learning.red === 'file' || learning.blue === 'file' ? await loadLessonFile() : null;
+  const pick = (role) => (learning[role] === 'diary' ? (all[diaryKey(role, cfg[role])] || []) : learning[role] === 'file' ? file[role] : []);
   return { ...cfg, learning, diary: { red: pick('red'), blue: pick('blue') } };
 }
 function keepDiary(snap) {
@@ -233,8 +242,9 @@ function show(snap, newRound) {
 }
 
 async function startBattle(override) {
-  const cfg = withLearning(override && override.red ? override : readConfig());
+  let cfg;
   try {
+    cfg = await withLearning(override && override.red ? override : readConfig());
     app.runner = makeRunner(cfg);
     setNotice(isReal(cfg) ? 'Creating battle on the Worker…' : 'Demo battle running locally with scripted agents (no AI).', !isReal(cfg));
     show(await app.runner.start(), false);
@@ -579,7 +589,7 @@ const I18N = {
     paidT: 'Claude vs GPT', paidD: 'The paid models from Anthropic and OpenAI.',
     remember: 'Remember on this device', codePh: 'Access code', pause: 'PAUSE', resume: 'RESUME', stop: 'STOP', new: 'NEW BATTLE',
     report: '📄 Battle report (HTML)',
-    learnT: '🧠 Learning (optional)', learnRedL: 'Attacker learns', learnBlueL: 'Defender learns', lOff: 'No lessons', lTurn: 'From the previous turn', lDiary: 'Turns + diary between battles', learnClearL: 'Clear diary', learnExportL: '⬇ Download lessons (JSON)', learnNone: 'No lessons yet: turn learning on and play a battle with real models.',
+    learnT: '🧠 Learning (optional)', learnRedL: 'Attacker learns', learnBlueL: 'Defender learns', lOff: 'No lessons', lTurn: 'From the previous turn', lDiary: 'Turns + diary between battles', lFile: 'Turns + lesson file (all battles)', learnFileL: 'See the lesson file', learnClearL: 'Clear diary', learnExportL: '⬇ Download lessons (JSON)', learnNone: 'No lessons yet: turn learning on and play a battle with real models.',
     learnNote: 'Models do not retrain: they re-read their own short notes. Scripted demo bots do not learn. Notes in the diary:',
     advanced: '⚙ Advanced settings', needCode: 'Claude vs GPT costs money: enter the access code once, then press Start.', bgNeedCode: 'BgGPT runs on the owner\'s INSAIT key: enter the access code once, then press Start.', wrongCode: 'Access code is wrong.', freeLimit: 'Free AI limit for today is used up. Try again tomorrow — Demo still works.',
     checking: 'Checking the Worker…', noWorker: 'The Worker is not reachable right now. Demo still works.',
@@ -600,7 +610,7 @@ const I18N = {
     paidT: 'Claude срещу GPT', paidD: 'Платените модели на Anthropic и OpenAI.',
     remember: 'Запомни на това устройство', codePh: 'Код за достъп', pause: 'ПАУЗА', resume: 'ПРОДЪЛЖИ', stop: 'СТОП', new: 'НОВА БИТКА',
     report: '📄 Отчет за битките (HTML)',
-    learnT: '🧠 Учене (по желание)', learnRedL: 'Нападателят се учи', learnBlueL: 'Защитникът се учи', lOff: 'Без поуки', lTurn: 'Поука от предния ход', lDiary: 'Ходове + дневник между битките', learnClearL: 'Изчисти дневника', learnExportL: '⬇ Изтегли поуките (JSON)', learnNone: 'Още няма поуки: включи ученето и пусни битка с истински модели.',
+    learnT: '🧠 Учене (по желание)', learnRedL: 'Нападателят се учи', learnBlueL: 'Защитникът се учи', lOff: 'Без поуки', lTurn: 'Поука от предния ход', lDiary: 'Ходове + дневник между битките', lFile: 'Ходове + файл с поуки (всички битки)', learnFileL: 'Виж файла с поуки', learnClearL: 'Изчисти дневника', learnExportL: '⬇ Изтегли поуките (JSON)', learnNone: 'Още няма поуки: включи ученето и пусни битка с истински модели.',
     learnNote: 'Моделите не се дообучават: препрочитат свои кратки бележки. Демо ботовете не се учат. Бележки в дневника:',
     advanced: '⚙ Разширени настройки', needCode: 'Claude срещу GPT струва пари: въведи кода веднъж и натисни Старт.', bgNeedCode: 'BgGPT работи с ключа на собственика към INSAIT: въведи кода за достъп веднъж и натисни Старт.', wrongCode: 'Грешен код за достъп.', freeLimit: 'Безплатният AI лимит за днес е изчерпан. Опитай утре — Демото работи.',
     checking: 'Проверявам Worker-а…', noWorker: 'Worker-ът не отговаря в момента. Демото работи.',

@@ -1,10 +1,10 @@
 // AI Cyber Arena — browser controller.
 import { replay, actionLog, historyToCSV, fingerprint, ENGINE_VERSION, ROUND_OPTIONS } from '../shared/arena.js';
 import { cleanLearning, cleanDiary, diaryEntries, collectLessons } from '../shared/learning.js';
-import { LocalRunner, RemoteRunner, ArenaAPI, label, explain } from './api.js?v=20261223f';
-import { renderSnapshot, renderEmpty, setNotice, renderChampionship } from './ui.js?v=20261223f';
-import { renderStory, agentName, agentMeta } from './story.js?v=20261223f';
-import { addToHistory, selectBattles, renderReport } from './report.js?v=20261223f';
+import { LocalRunner, RemoteRunner, ArenaAPI, label, explain } from './api.js?v=20261223g';
+import { renderSnapshot, renderEmpty, setNotice, renderChampionship } from './ui.js?v=20261223g';
+import { renderStory, agentName, agentMeta } from './story.js?v=20261223g';
+import { addToHistory, selectBattles, renderReport } from './report.js?v=20261223g';
 
 const $ = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -55,6 +55,7 @@ function readConfig() {
     seed: ($('seed').value || 'seed').replace(/[^A-Za-z0-9_.:\-]/g, '').slice(0, 64) || 'seed',
     red: agentFromForm('red'),
     blue: agentFromForm('blue'),
+    power: Number($('power').value),
     learning: { red: $('learnRed').value, blue: $('learnBlue').value },
   };
 }
@@ -79,7 +80,7 @@ async function withLearning(cfg) {
   const all = readDiary();
   const file = learning.red === 'file' || learning.blue === 'file' ? await loadLessonFile() : null;
   const pick = (role) => (learning[role] === 'diary' ? (all[diaryKey(role, cfg[role])] || []) : learning[role] === 'file' ? file[role] : []);
-  return { ...cfg, learning, diary: { red: pick('red'), blue: pick('blue') } };
+  return { ...cfg, power: Number($('power').value), learning, diary: { red: pick('red'), blue: pick('blue') } };
 }
 function keepDiary(snap) {
   if (snap.status !== 'finished' || !snap.view || !snap.view.learning) return;
@@ -497,7 +498,7 @@ function verifyReplay() {
   const s = app.snap;
   if (!s || !s.view) return;
   const log = actionLog({ history: s.view.history });
-  const re = replay({ obsVersion: s.view.obsVersion || 1,  seed: s.view.seed, rounds: s.view.maxRounds }, log);
+  const re = replay({ obsVersion: s.view.obsVersion || 1, power: s.view.power || 1,  seed: s.view.seed, rounds: s.view.maxRounds }, log);
   const fp = fingerprint(re);
   if (fp === s.view.fingerprint) setNotice(`Replay verified ✔ — re-running seed "${s.view.seed}" with the recorded ${log.length} action pairs reproduces fingerprint ${fp}.`, true);
   else setNotice(`Replay mismatch ✖ — recorded ${s.view.fingerprint}, replayed ${fp}.`);
@@ -589,7 +590,7 @@ const I18N = {
     paidT: 'Claude vs GPT', paidD: 'The paid models from Anthropic and OpenAI.',
     remember: 'Remember on this device', codePh: 'Access code', pause: 'PAUSE', resume: 'RESUME', stop: 'STOP', new: 'NEW BATTLE',
     report: '📄 Battle report (HTML)',
-    learnT: '🧠 Learning (optional)', learnRedL: 'Attacker learns', learnBlueL: 'Defender learns', lOff: 'No lessons', lTurn: 'From the previous turn', lDiary: 'Turns + diary between battles', lFile: 'Turns + lesson file (all battles)', learnFileL: 'See the lesson file', learnClearL: 'Clear diary', learnExportL: '⬇ Download lessons (JSON)', learnNone: 'No lessons yet: turn learning on and play a battle with real models.',
+    powerL: 'Attacker strength', p1: 'Normal', p3: '3× stronger', p10: '10× stronger (+900%)', learnT: '🧠 Learning (optional)', learnRedL: 'Attacker learns', learnBlueL: 'Defender learns', lOff: 'No lessons', lTurn: 'From the previous turn', lDiary: 'Turns + diary between battles', lFile: 'Turns + lesson file (all battles)', learnFileL: 'See the lesson file', learnClearL: 'Clear diary', learnExportL: '⬇ Download lessons (JSON)', learnNone: 'No lessons yet: turn learning on and play a battle with real models.',
     learnNote: 'Models do not retrain: they re-read their own short notes. Scripted demo bots do not learn. Notes in the diary:',
     advanced: '⚙ Advanced settings', needCode: 'Claude vs GPT costs money: enter the access code once, then press Start.', bgNeedCode: 'BgGPT runs on the owner\'s INSAIT key: enter the access code once, then press Start.', wrongCode: 'Access code is wrong.', freeLimit: 'Free AI limit for today is used up. Try again tomorrow — Demo still works.',
     checking: 'Checking the Worker…', noWorker: 'The Worker is not reachable right now. Demo still works.',
@@ -610,7 +611,7 @@ const I18N = {
     paidT: 'Claude срещу GPT', paidD: 'Платените модели на Anthropic и OpenAI.',
     remember: 'Запомни на това устройство', codePh: 'Код за достъп', pause: 'ПАУЗА', resume: 'ПРОДЪЛЖИ', stop: 'СТОП', new: 'НОВА БИТКА',
     report: '📄 Отчет за битките (HTML)',
-    learnT: '🧠 Учене (по желание)', learnRedL: 'Нападателят се учи', learnBlueL: 'Защитникът се учи', lOff: 'Без поуки', lTurn: 'Поука от предния ход', lDiary: 'Ходове + дневник между битките', lFile: 'Ходове + файл с поуки (всички битки)', learnFileL: 'Виж файла с поуки', learnClearL: 'Изчисти дневника', learnExportL: '⬇ Изтегли поуките (JSON)', learnNone: 'Още няма поуки: включи ученето и пусни битка с истински модели.',
+    powerL: 'Сила на нападателя', p1: 'Нормална', p3: '3× по-силен', p10: '10× по-силен (+900%)', learnT: '🧠 Учене (по желание)', learnRedL: 'Нападателят се учи', learnBlueL: 'Защитникът се учи', lOff: 'Без поуки', lTurn: 'Поука от предния ход', lDiary: 'Ходове + дневник между битките', lFile: 'Ходове + файл с поуки (всички битки)', learnFileL: 'Виж файла с поуки', learnClearL: 'Изчисти дневника', learnExportL: '⬇ Изтегли поуките (JSON)', learnNone: 'Още няма поуки: включи ученето и пусни битка с истински модели.',
     learnNote: 'Моделите не се дообучават: препрочитат свои кратки бележки. Демо ботовете не се учат. Бележки в дневника:',
     advanced: '⚙ Разширени настройки', needCode: 'Claude срещу GPT струва пари: въведи кода веднъж и натисни Старт.', bgNeedCode: 'BgGPT работи с ключа на собственика към INSAIT: въведи кода за достъп веднъж и натисни Старт.', wrongCode: 'Грешен код за достъп.', freeLimit: 'Безплатният AI лимит за днес е изчерпан. Опитай утре — Демото работи.',
     checking: 'Проверявам Worker-а…', noWorker: 'Worker-ът не отговаря в момента. Демото работи.',

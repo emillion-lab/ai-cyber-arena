@@ -9,7 +9,7 @@ import {
   RED_ACTIONS, BLUE_ACTIONS, SIGNALS,
 } from '../shared/arena.js';
 import { buildPrompt } from '../shared/prompt.js';
-import { agentName, agentMeta } from './story.js?v=20261223f';
+import { agentName, agentMeta } from './story.js?v=20261223g';
 
 export const HISTORY_LIMIT = 20;
 const agentKey = (a) => `${a.provider}:${a.model}`;
@@ -39,12 +39,12 @@ export function selectBattles(list, current) {
 // Re-run the battle from its seed to recover exactly what each agent saw before every move.
 export function reconstructTurns(snap) {
   const v = snap.view;
-  const state = createBattle({ seed: v.seed, rounds: v.maxRounds, obsVersion: v.obsVersion || 1, learning: v.learning, diary: v.diary });
+  const state = createBattle({ seed: v.seed, rounds: v.maxRounds, obsVersion: v.obsVersion || 1, power: v.power || 1, learning: v.learning, diary: v.diary });
   const turns = [];
   for (const r of v.history) {
     if (state.finished) break;
     startRound(state);
-    const extra = { redWinDamage: state.redWinDamage, obsVersion: state.obsVersion, learning: state.learning };
+    const extra = { redWinDamage: state.redWinDamage, obsVersion: state.obsVersion, learning: state.learning, power: state.power };
     const redObs = structuredClone(redObservation(state));
     applyRed(state, { action: r.red.proposed ?? r.red.action });
     const blueObs = structuredClone(blueObservation(state));
@@ -60,7 +60,7 @@ export function reconstructTurns(snap) {
   return {
     verified,
     turns: verified ? turns : [],
-    system: { red: buildPrompt('red', {}, { redWinDamage: v.redWinDamage, obsVersion: state.obsVersion, learning: state.learning }).system, blue: buildPrompt('blue', {}, { obsVersion: state.obsVersion, learning: state.learning }).system },
+    system: { red: buildPrompt('red', {}, { redWinDamage: v.redWinDamage, obsVersion: state.obsVersion, learning: state.learning, power: state.power }).system, blue: buildPrompt('blue', {}, { obsVersion: state.obsVersion, learning: state.learning, power: state.power }).system },
   };
 }
 
@@ -72,7 +72,7 @@ const frozenMove = (h) => !!(h.red.amount && h.frozen);
 export function lessons(snap) {
   const v = snap.view;
   const play = (change) => {
-    const state = createBattle({ seed: v.seed, rounds: v.maxRounds, obsVersion: v.obsVersion || 1 });
+    const state = createBattle({ seed: v.seed, rounds: v.maxRounds, power: v.power || 1, obsVersion: v.obsVersion || 1 });
     for (const h of v.history) {
       if (state.finished) break;
       startRound(state);
@@ -259,7 +259,7 @@ export function buildData(battles) {
         battle: i + 1, playedAt: new Date(b.playedAt).toISOString(), seed: v.seed, rounds: v.maxRounds, status: b.status,
         winner: v.winner, endReason: v.endReason, redWinDamage: v.redWinDamage, lessons: lessons(b),
         metrics: { ...v.metrics.measured, attackSuccessRate: attackRate(v.history) }, fingerprint: v.fingerprint,
-        red: b.config.red, blue: b.config.blue, observationsVerified: rec.verified, descriptionVersion: v.obsVersion || 1, learning: v.learning || { red: 'off', blue: 'off' }, diary: v.diary || { red: [], blue: [] }, system: rec.system, turns,
+        red: b.config.red, blue: b.config.blue, observationsVerified: rec.verified, descriptionVersion: v.obsVersion || 1, attackerPower: v.power || 1, learning: v.learning || { red: 'off', blue: 'off' }, diary: v.diary || { red: [], blue: [] }, system: rec.system, turns,
       };
     }),
   };

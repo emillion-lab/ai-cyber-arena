@@ -1,5 +1,6 @@
 // HTTP API of the AI Cyber Arena Worker. Platform-independent so it can be tested in Node.
 
+import { cleanPower } from '../../shared/arena.js';
 import { cleanLearning, cleanDiary } from '../../shared/learning.js';
 import { ROUND_OPTIONS } from '../../shared/arena.js';
 import { readConfig, publicLimits, worstCaseStep, usesPaid, usesFreeAI, usesUserKey, serverView, BYOK_PROVIDERS } from './config.js';
@@ -87,6 +88,7 @@ async function validateConfig(body, cfg, env, fetchImpl, userKeys = {}) {
   }
   if (out.red.provider === out.blue.provider && BYOK_PROVIDERS.includes(out.red.provider) && (out.red.key === 'user') !== (out.blue.key === 'user')) return { error: 'mixed_keys_same_provider' };
   out.real = out.red.provider !== 'demo' || out.blue.provider !== 'demo';
+  out.power = cleanPower(body.power);
   out.learning = cleanLearning(body.learning);
   out.diary = cleanDiary(body.diary);
   return { value: out };

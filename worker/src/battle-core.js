@@ -43,7 +43,7 @@ export class BattleCore {
 
   async init({ id, config, tokenHash }) {
     if (await this.load()) return json({ error: 'exists' }, 409);
-    const state = createBattle({ seed: config.seed, rounds: config.rounds, learning: config.learning, diary: config.diary });
+    const state = createBattle({ seed: config.seed, rounds: config.rounds, learning: config.learning, diary: config.diary, power: config.power });
     const rec = {
       id, config, tokenHash, state,
       status: 'ready', // ready | running | paused | stopped | finished
@@ -118,7 +118,7 @@ export class BattleCore {
       if (rec.status === 'ready') rec.status = 'running';
       const work = structuredClone(rec.state);
       startRound(work);
-      const extra = { redWinDamage: work.redWinDamage, obsVersion: work.obsVersion, learning: work.learning };
+      const extra = { redWinDamage: work.redWinDamage, obsVersion: work.obsVersion, learning: work.learning, power: work.power };
       const t0 = Date.now();
       const red = await decide({ role: 'red', agent: rec.config.red, observation: redObservation(work), env: this.env, cfg, signal, fetchImpl: this.fetchImpl, extra, userKeys });
       const redMs = Date.now() - t0;

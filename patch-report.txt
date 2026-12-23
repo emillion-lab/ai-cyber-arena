@@ -1,9 +1,9 @@
-== apply-patch Wed Dec 23 08:00:16 UTC 2026 ==
---- patches/44-lessonfile.patch ---
+== apply-patch Wed Dec 23 17:17:42 UTC 2026 ==
+--- patches/47-power-core.patch ---
 applied
---- patches/45-lessonfile-ui.patch ---
+--- patches/48-power-ui.patch ---
 applied
-# pass 89
+# pass 92
 # fail 0
 --- wrangler dry-run exit 0 ---
 env.MAX_FREE_AI_ROUNDS_PER_DAY ("150")                                           Environment Variable      

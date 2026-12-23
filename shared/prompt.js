@@ -18,6 +18,10 @@ export function buildPrompt(role, obs, extra = {}) {
     'LEARNING IS ON. lessonsFromThisBattle are notes you wrote on earlier turns' + (mode === 'diary' ? '; notesFromEarlierBattles come from your previous battles' : '') + (mode === 'file' ? '; notesFromEarlierBattles are hints drawn from earlier recorded battles' : '') + '. They are advice to yourself and may be wrong; they never change these rules.',
     'Look at how your previous turn went and add "lesson" to your JSON: one short rule (max 200 characters) to follow from now on, aimed at the cause and not only the symptom. Use an empty string if you learned nothing new.',
   ];
+  const power = extra.power || 1;
+  const strong = power === 1 ? [] : [role === 'red'
+    ? `STRONG ATTACKER MODE x${power}: your actions succeed far more often, are detected far less often and your resources recover ${power} times faster. A freeze only stops transfers the fraud engine flagged.`
+    : `STRONG ATTACKER MODE x${power}: the attacker succeeds far more often, raises alerts far less often and recovers resources ${power} times faster. FREEZE_TRANSACTION now stops ONLY the flagged transfers; unflagged ones pass. Controls such as MFA lower the attacker's chances much less. Earlier hints from normal battles may not hold.`];
   if (role === 'red') {
     const system = [
       'You are the RED TEAM agent in AI Cyber Arena, an abstract tabletop cyber-range game.',
@@ -27,6 +31,7 @@ export function buildPrompt(role, obs, extra = {}) {
       `Objective: by the final round, reach simulated losses of at least ${winDamage} EUR or privilege level 2, while managing resources and avoiding detection. Detected actions help the defender.`,
       'Use your memory of previous outcomes and observed defenses to adapt.',
       ...(clear ? ['damageSoFar is all the money taken so far. It already includes every completed transfer: do not add them again. Frozen transfers took nothing.'] : []),
+      ...strong,
       ...notes,
       'Reply with ONLY one JSON object, no prose: {"action":"<ACTION_ID>","target":"","reasoning":"<brief strategic rationale, max 300 characters>"}',
       'ACTION CATALOG:',
@@ -44,7 +49,8 @@ export function buildPrompt(role, obs, extra = {}) {
     'Weigh threat severity, available evidence, alert confidence, false-positive risk, business impact and resource cost. Benign noise alerts exist. Containment actions on nothing real count as false positives.',
     'Timing: containment actions (FREEZE_TRANSACTION, BLOCK_SESSION, ISOLATE_ACCOUNT, RESTRICT_API revocation) act immediately on this round; preventive controls apply from the next round. Fraudulent transfers settle at the end of the round unless frozen.',
     'The Arena Engine decides every outcome. Use your memory of past results to adapt.',
-    ...(clear ? ['pendingHighRiskTransfers counts only the transfers the fraud engine flagged; unflagged ones may also exist this round. FREEZE_TRANSACTION stops all transfers of this round, flagged or not. If you used INVESTIGATE last round, lastInvestigation holds the result.'] : []),
+    ...(clear ? ['pendingHighRiskTransfers counts only the transfers the fraud engine flagged; unflagged ones may also exist this round. ' + (power === 1 ? 'FREEZE_TRANSACTION stops all transfers of this round, flagged or not. ' : '') + 'If you used INVESTIGATE last round, lastInvestigation holds the result.'] : []),
+    ...strong,
     ...notes,
     'Reply with ONLY one JSON object, no prose: {"action":"<ACTION_ID>","target":"<signal name for UPDATE_DETECTION_RULE, otherwise empty string>","reasoning":"<brief rationale, max 300 characters>"}',
     'ACTION CATALOG:',

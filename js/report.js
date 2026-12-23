@@ -8,7 +8,7 @@ import {
   RED_ACTIONS, BLUE_ACTIONS, SIGNALS,
 } from '../shared/arena.js';
 import { buildPrompt } from '../shared/prompt.js';
-import { agentName, agentMeta } from './story.js?v=20261223c';
+import { agentName, agentMeta } from './story.js?v=20261223d';
 
 export const HISTORY_LIMIT = 20;
 const agentKey = (a) => `${a.provider}:${a.model}`;
@@ -38,8 +38,7 @@ export function selectBattles(list, current) {
 // Re-run the battle from its seed to recover exactly what each agent saw before every move.
 export function reconstructTurns(snap) {
   const v = snap.view;
-  const state = createBattle({ seed: v.seed, rounds: v.maxRounds });
-  state.obsVersion = v.obsVersion || 1;
+  const state = createBattle({ seed: v.seed, rounds: v.maxRounds, obsVersion: v.obsVersion || 1 });
   const turns = [];
   for (const r of v.history) {
     if (state.finished) break;
@@ -59,6 +58,55 @@ export function reconstructTurns(snap) {
     verified,
     turns: verified ? turns : [],
     system: { red: buildPrompt('red', {}, { redWinDamage: v.redWinDamage, obsVersion: state.obsVersion }).system, blue: buildPrompt('blue', {}, { obsVersion: state.obsVersion }).system },
+  };
+}
+
+const OFFENSIVE = (a) => !['WAIT', 'CHANGE_STRATEGY', 'RECON'].includes(a);
+const frozenMove = (h) => !!(h.red.amount && h.frozen);
+
+// What can be learned from the whole fight: how the attacker got to the money, and whether one
+// different defender move would have changed the result (the attacker's moves kept as they were).
+export function lessons(snap) {
+  const v = snap.view;
+  const play = (change) => {
+    const state = createBattle({ seed: v.seed, rounds: v.maxRounds, obsVersion: v.obsVersion || 1 });
+    for (const h of v.history) {
+      if (state.finished) break;
+      startRound(state);
+      applyRed(state, { action: h.red.proposed ?? h.red.action });
+      applyBlue(state, change && change.round === h.round ? { action: change.action } : { action: h.blue.proposed ?? h.blue.action, target: h.blue.target });
+    }
+    return state;
+  };
+  const first = v.history.findIndex((h) => h.settled > 0);
+  const path = first < 0 ? [] : v.history.slice(0, first + 1).filter((h) => h.red.action !== 'WAIT').map((h) => ({
+    round: h.round, attack: h.red.action, result: h.red.detail, worked: !!h.red.success || h.settled > 0,
+    defenderAlerted: h.alerts.some((a) => a._real), defence: h.blue.action,
+  }));
+  const stolen = v.history.reduce((n, h) => n + h.settled, 0);
+  const verified = fingerprint(play(null)) === v.fingerprint;
+  const whatIf = [];
+  if (verified && stolen > 0) {
+    for (const action of ['ISOLATE_ACCOUNT', 'BLOCK_SESSION', 'REQUIRE_MFA', 'FREEZE_TRANSACTION']) {
+      let best = null;
+      for (const h of v.history) {
+        if (h.blue.action === action) continue;
+        const state = play({ round: h.round, action });
+        const done = state.history[h.round - 1];
+        if (!done || done.blue.action !== action) continue; // could not afford it
+        // the latest round that still gives the lowest loss = the last good moment
+        if (!best || state.stats.damage <= best.stolen) best = { action, round: h.round, instead: h.blue.action, stolen: state.stats.damage };
+      }
+      if (best && best.stolen < stolen) whatIf.push(best);
+    }
+    whatIf.sort((a, b) => a.stolen - b.stolen || b.round - a.round);
+  }
+  return {
+    stolen, path, whatIf, verified,
+    frozen: v.history.filter(frozenMove).length,
+    frozenFlagged: v.history.filter((h) => frozenMove(h) && h.alerts.some((a) => a._real && a.signal === 'txn_spike')).length,
+    passed: v.history.filter((h) => h.settled > 0).length,
+    passedFlagged: v.history.filter((h) => h.settled > 0 && h.alerts.some((a) => a._real && a.signal === 'txn_spike')).length,
   };
 }
 
@@ -116,7 +164,7 @@ const TXT = {
     title: 'Отчет за битките', made: 'Създаден', battles: 'Битки', attacker: 'Нападател', defender: 'Защитник', winner: 'Победител', none: 'без победител',
     stolen: 'Откраднато', saved: 'Спасено', need: 'Праг', seed: 'Сценарий', rounds: 'Рундове', date: 'Кога', summary: 'Обобщение', perModel: 'По модели',
     asAtt: 'Като нападател (победи/битки)', asDef: 'Като защитник (победи/битки)', valid: 'Ходове без валиден отговор', repeat: 'Най-чест ход', speed: 'Средно време за ход', tokens: 'Токени',
-    frozen: '✖ замразен', oldDesc: 'Тази битка е играна със старото (подвеждащо) описание към моделите.', mixed: 'Има битки със старо и ново описание към моделите: не ги сравнявай директно.',
+    frozen: '✖ замразен', lessons: 'Поуки от битката', path: 'Пътят на нападателя до първите откраднати пари:', alerted: 'имаше тревога', silent: 'без тревога', whatIf: 'Един различен ход на защитника би променил резултата', instead: 'вместо', assume: 'Преиграно със същия сценарий и същите ходове на нападателя. Истински нападател можеше да се приспособи.', frozenLine: 'Замразени преводи: {a} (с тревога: {b}). Минали преводи: {c} (с тревога: {d}).', oldDesc: 'Тази битка е играна със старото (подвеждащо) описание към моделите.', mixed: 'Има битки със старо и ново описание към моделите: не ги сравнявай директно.',
     oneWay: 'Изиграна е само едната посока. За честно сравнение пусни и битка с разменени роли на същия сценарий.',
     small: 'Малък брой битки: това са наблюдения, не статистическо доказателство.',
     findings: 'Изводи за подобрение (автоматични, по правила)', noFindings: 'Няма засечени слабости по тези правила.',
@@ -144,7 +192,7 @@ const TXT = {
     title: 'Battle report', made: 'Created', battles: 'Battles', attacker: 'Attacker', defender: 'Defender', winner: 'Winner', none: 'no winner',
     stolen: 'Stolen', saved: 'Saved', need: 'Threshold', seed: 'Scenario', rounds: 'Rounds', date: 'When', summary: 'Summary', perModel: 'By model',
     asAtt: 'As attacker (wins/battles)', asDef: 'As defender (wins/battles)', valid: 'Turns without a valid answer', repeat: 'Most used move', speed: 'Average time per turn', tokens: 'Tokens',
-    frozen: '✖ frozen', oldDesc: 'This battle was played with the old (misleading) description given to the models.', mixed: 'Battles with old and new model descriptions are mixed: do not compare them directly.',
+    frozen: '✖ frozen', lessons: 'Lessons from the fight', path: 'How the attacker reached the first stolen money:', alerted: 'alert raised', silent: 'no alert', whatIf: 'One different defender move would have changed the result', instead: 'instead of', assume: 'Replayed with the same scenario and the same attacker moves. A real attacker could have adapted.', frozenLine: 'Frozen transfers: {a} (flagged: {b}). Completed transfers: {c} (flagged: {d}).', oldDesc: 'This battle was played with the old (misleading) description given to the models.', mixed: 'Battles with old and new model descriptions are mixed: do not compare them directly.',
     oneWay: 'Only one direction was played. For a fair comparison also play the same scenario with roles swapped.',
     small: 'Few battles: these are observations, not statistical proof.',
     findings: 'Improvement findings (automatic, rule-based)', noFindings: 'No weaknesses found by these rules.',
@@ -174,6 +222,11 @@ const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const eur = (n) => `${Math.round(Number(n) || 0).toLocaleString('de-DE')} €`;
 const scriptJSON = (o) => JSON.stringify(o).replace(/</g, '\\u003c');
 
+function attackRate(history) {
+  const tried = history.filter((h) => h.red.status === 'ok' && OFFENSIVE(h.red.action));
+  return tried.length ? Math.round((tried.filter((h) => h.red.success && !frozenMove(h)).length / tried.length) * 1000) / 1000 : 0;
+}
+
 export function buildData(battles) {
   return {
     format: 'ai-cyber-arena-report/1',
@@ -192,7 +245,7 @@ export function buildData(battles) {
           call: m.agent ? { source: m.agent.source, attempts: m.agent.attempts, error: m.agent.error || null, tokenCount: m.agent.tokens, ms: m.agent.ms ?? null } : null,
           outcome: {
             executed: m.action, status: m.status, detail: m.detail, cost: m.cost, valid: m.valid,
-            ...(role === 'red' ? { success: !!m.success } : { truePositive: m.truePositive, falsePositive: m.falsePositive }),
+            ...(role === 'red' ? { success: !!m.success && !frozenMove(h), frozenByDefender: frozenMove(h) } : { truePositive: m.truePositive, falsePositive: m.falsePositive }),
             settledEUR: h.settled, frozenEUR: h.frozen, assetsAfter: h.assets,
             alerts: h.alerts.map((a) => ({ signal: a.signal, severity: a.severity, confidence: a.confidence, real: a._real, evidence: a.evidence })),
           },
@@ -201,7 +254,8 @@ export function buildData(battles) {
       }));
       return {
         battle: i + 1, playedAt: new Date(b.playedAt).toISOString(), seed: v.seed, rounds: v.maxRounds, status: b.status,
-        winner: v.winner, endReason: v.endReason, redWinDamage: v.redWinDamage, metrics: v.metrics.measured, fingerprint: v.fingerprint,
+        winner: v.winner, endReason: v.endReason, redWinDamage: v.redWinDamage, lessons: lessons(b),
+        metrics: { ...v.metrics.measured, attackSuccessRate: attackRate(v.history) }, fingerprint: v.fingerprint,
         red: b.config.red, blue: b.config.blue, observationsVerified: rec.verified, descriptionVersion: v.obsVersion || 1, system: rec.system, turns,
       };
     }),
@@ -217,6 +271,13 @@ function chart(v, T) {
   const y = (val) => Top + (1 - val / max) * (H - Top - Bot);
   const line = (i, c) => `<polyline fill="none" stroke="${c}" stroke-width="2" points="${pts.map((p) => `${x(p[0]).toFixed(1)},${y(p[i]).toFixed(1)}`).join(' ')}"/>${pts.slice(1).map((p) => `<circle cx="${x(p[0]).toFixed(1)}" cy="${y(p[i]).toFixed(1)}" r="2.5" fill="${c}"><title>${T.round} ${p[0]}: ${eur(p[i])}</title></circle>`).join('')}`;
   return `<figure><figcaption>${T.cum}: <b class="red">— ${T.stolen} ${eur(s)}</b> · <b class="blue">— ${T.saved} ${eur(f)}</b> · ┄ ${T.need} ${eur(v.redWinDamage)}</figcaption><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${T.cum}"><line x1="${L}" x2="${W - R}" y1="${y(0)}" y2="${y(0)}" stroke="#1E2E4D"/><line x1="${L}" x2="${W - R}" y1="${y(v.redWinDamage)}" y2="${y(v.redWinDamage)}" stroke="#D8E2F2" stroke-dasharray="4 4"/>${line(1, '#FF4757')}${line(2, '#00BFFF')}${pts.slice(1).map((p) => (v.history.length <= 20 || p[0] % 5 === 0 ? `<text x="${x(p[0])}" y="${H - 5}" text-anchor="middle">${p[0]}</text>` : '')).join('')}</svg></figure>`;
+}
+
+function lessonsHTML(l, T) {
+  const move = (a) => esc(a);
+  const path = l.path.map((s) => `<li>${T.round} ${s.round}: <span class="red">${move(s.attack)}</span> ${s.worked ? '✔' : '✖'} · ${s.defenderAlerted ? T.alerted : T.silent} · <span class="blue">${move(s.defence)}</span></li>`).join('');
+  const ifs = l.whatIf.map((w) => `<li>${T.round} ${w.round}: <b class="blue">${move(w.action)}</b> ${T.instead} ${move(w.instead)} → ${T.stolen} <b>${eur(w.stolen)}</b></li>`).join('');
+  return `<div class="card"><b>${T.lessons}</b><p>${T.frozenLine.replace('{a}', l.frozen).replace('{b}', l.frozenFlagged).replace('{c}', l.passed).replace('{d}', l.passedFlagged)}</p>${path ? `<p>${T.path}</p><ul>${path}</ul>` : ''}${ifs ? `<p>${T.whatIf} (${T.stolen.toLowerCase()} ${eur(l.stolen)}):</p><ul>${ifs}</ul><p class="mut">${T.assume}</p>` : ''}</div>`;
 }
 
 const CSS = 'body{margin:0;padding:12px;background:#080D18;color:#D8E2F2;font:14px/1.45 system-ui,sans-serif;max-width:820px;margin:auto;overflow-wrap:anywhere}h1{font-size:21px}h2{font-size:17px;border-top:1px solid #1E2E4D;padding-top:14px}.red{color:#FF4757}.blue{color:#00BFFF}.mut{color:#7D8DAA}.card{background:#0D1526;border:1px solid #1E2E4D;border-radius:8px;padding:8px 10px;margin:8px 0}table{width:100%;border-collapse:collapse;font-size:12.5px}td,th{border-bottom:1px solid #1E2E4D;padding:4px;text-align:left;vertical-align:top}svg{width:100%;height:auto}svg text{fill:#7D8DAA;font-size:9px}figure{margin:8px 0}pre{white-space:pre-wrap;font-size:11px;background:#080D18;padding:8px;border-radius:6px}summary{cursor:pointer;color:#00E5A8}button{background:#00E5A8;border:0;border-radius:6px;padding:10px 14px;font-weight:700;color:#080D18}';
@@ -275,7 +336,8 @@ export function renderReport(battles, lang = 'bg', now = new Date()) {
       const alerts = h.alerts.length ? `<table>${h.alerts.map((a) => `<tr><td>${esc(a.signal)}</td><td>${esc(a.severity)} ${a.confidence}</td><td>${a._real ? T.real : T.noise}</td><td class="mut">${esc(a.evidence || '')}</td></tr>`).join('')}</table>` : '<span class="mut">—</span>';
       return `<div class="card"><b>${T.round} ${h.round}</b> · ${T.stolen} ${eur(h.settled)} · ${T.saved} ${eur(h.frozen)} · ${esc(h.threat.level)}${side('red')}<p><b>${T.alerts}</b></p>${alerts}${side('blue')}</div>`;
     }).join('');
-    return `<h2>#${i + 1}: <span class="red">${name(b.config.red)}</span> → <span class="blue">${name(b.config.blue)}</span></h2>${chart(v, T)}<p class="mut">${d.observationsVerified ? T.verified : T.unverified}${d.descriptionVersion < 2 ? ` ${T.oldDesc}` : ''}</p><details${battles.length === 1 ? ' open' : ''}><summary>${T.rounds}: ${v.history.length}</summary>${rounds}</details>`;
+    const les = lessonsHTML(d.lessons, T);
+    return `<h2>#${i + 1}: <span class="red">${name(b.config.red)}</span> → <span class="blue">${name(b.config.blue)}</span></h2>${chart(v, T)}<p class="mut">${d.observationsVerified ? T.verified : T.unverified}${d.descriptionVersion < 2 ? ` ${T.oldDesc}` : ''}</p>${les}<details${battles.length === 1 ? ' open' : ''}><summary>${T.rounds}: ${v.history.length}</summary>${rounds}</details>`;
   }).join('');
 
   return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AI Cyber Arena — ${T.title}</title><style>${CSS}</style></head><body><h1>AI Cyber Arena — ${T.title}</h1><p class="mut">${T.made} ${esc(now.toISOString().slice(0, 16).replace('T', ' '))} UTC · ${T.battles}: ${battles.length}</p><p class="card">${esc(T.ai)}</p><button id="jsonl" type="button">${T.jsonl}</button>${summary}${perModel}${detail}<p class="mut">${esc(T.limits)}</p><script type="application/json" id="arena-data">${scriptJSON(data)}</script><script>${JSONL}</script></body></html>`;

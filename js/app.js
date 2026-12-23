@@ -1,9 +1,9 @@
 // AI Cyber Arena — browser controller.
 import { replay, actionLog, historyToCSV, fingerprint, ENGINE_VERSION, ROUND_OPTIONS } from '../shared/arena.js';
 import { LocalRunner, RemoteRunner, ArenaAPI, label, explain } from './api.js?v=20261223c';
-import { renderSnapshot, renderEmpty, setNotice, renderChampionship } from './ui.js?v=20261223c';
-import { renderStory, agentName, agentMeta } from './story.js?v=20261223c';
-import { addToHistory, selectBattles, renderReport } from './report.js?v=20261223c';
+import { renderSnapshot, renderEmpty, setNotice, renderChampionship } from './ui.js?v=20261223d';
+import { renderStory, agentName, agentMeta } from './story.js?v=20261223d';
+import { addToHistory, selectBattles, renderReport } from './report.js?v=20261223d';
 
 const $ = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -427,7 +427,7 @@ function verifyReplay() {
   const s = app.snap;
   if (!s || !s.view) return;
   const log = actionLog({ history: s.view.history });
-  const re = replay({ seed: s.view.seed, rounds: s.view.maxRounds }, log);
+  const re = replay({ obsVersion: s.view.obsVersion || 1,  seed: s.view.seed, rounds: s.view.maxRounds }, log);
   const fp = fingerprint(re);
   if (fp === s.view.fingerprint) setNotice(`Replay verified ✔ — re-running seed "${s.view.seed}" with the recorded ${log.length} action pairs reproduces fingerprint ${fp}.`, true);
   else setNotice(`Replay mismatch ✖ — recorded ${s.view.fingerprint}, replayed ${fp}.`);

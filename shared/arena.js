@@ -122,7 +122,8 @@ export const BLUE_ACTIONS = {
 export const ROUND_OPTIONS = [5, 10, 20, 50];
 // What the agents are told. v2 (23.12.2026): transfers are reported as completed or frozen, hidden
 // truth no longer leaks into Blue's memory, and Blue sees the result of its INVESTIGATE.
-export const OBS_VERSION = 2;
+// v3: a frozen transfer is the defender's success and the attacker's failure everywhere.
+export const OBS_VERSION = 3;
 export const DEFAULT_ROUNDS = 10;
 const START_RESOURCES = 100;
 const REGEN = 4;
@@ -154,7 +155,7 @@ export function createBattle(config = {}) {
   const seed = config.seed != null ? String(config.seed) : 'arena-1';
   const state = {
     engineVersion: ENGINE_VERSION,
-    obsVersion: OBS_VERSION,
+    obsVersion: config.obsVersion || OBS_VERSION, // older version only when replaying old battles
     seed,
     rng: hashSeed(seed),
     round: 0,
@@ -590,6 +591,11 @@ function finishRound(state) {
   }
   state.bank.pending = state.bank.pending.filter((t) => t.round > state.round);
   cur.settled = settled;
+  if (state.obsVersion >= 3 && cur.frozen > 0 && cur.red && cur.red.amount && cur.red.success) {
+    cur.red.success = false;
+    cur.red.frozen = true;
+    state.stats.redSuccesses -= 1;
+  }
   state.stats.damage += settled;
   state.stats.settledFraud += settle.length;
   state.stats.redSpent += cur.red ? cur.red.cost : 0;

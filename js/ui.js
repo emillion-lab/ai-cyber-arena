@@ -176,7 +176,7 @@ function renderMetrics(v) {
   if (!v) { dl($('metrics'), [['No battle yet', '']]); return; }
   const m = v.metrics.measured;
   dl($('metrics'), [
-    ['Attack moves that worked (frozen transfers included)', pct(m.attackSuccessRate)],
+    [v.obsVersion >= 3 ? 'Attack success rate (frozen = failed)' : 'Attack moves that worked (frozen transfers included)', pct(m.attackSuccessRate)],
     ['Defense success rate', pct(m.defenseSuccessRate)],
     ['Detection rate (real signals)', pct(m.detectionRate)],
     ['Detection latency', m.detectionLatencyRounds == null ? 'n/a' : `${m.detectionLatencyRounds} round(s)`],

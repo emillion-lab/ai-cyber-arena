@@ -133,6 +133,7 @@ export async function listModels(provider, apiKey, { fetchImpl, timeoutMs = 1500
     }
     if (provider === 'bggpt') {
       const r = await f(`${BGGPT_URL}/models`, { headers: { Authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(timeoutMs) });
+      if (r.status === 404 || r.status === 405) return null; // no listing offered: the caller uses the configured models
       if (!r.ok) return [];
       const d = await r.json();
       // the 128k "-long" variants have a lower rate limit and are not needed for short arena prompts

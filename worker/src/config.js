@@ -76,6 +76,8 @@ export function worstCaseStep(cfg, config) {
 // Paid = calls a provider that bills per token (Anthropic, OpenAI). Workers AI open models run
 // inside Cloudflare's free daily allocation and need no access code; they have a daily round cap.
 export const PAID_PROVIDERS = ['anthropic', 'openai'];
+// Providers a visitor may use with their own key (kept in their tab, sent per request, never stored).
+export const BYOK_PROVIDERS = ['anthropic', 'openai', 'bggpt'];
 // An agent with key:'user' runs on the visitor's own API key (bring your own key): it is billed to
 // the visitor, so it needs no access code and is not counted against the operator's budgets.
 const serverPaid = (a) => PAID_PROVIDERS.includes(a.provider) && a.key !== 'user';

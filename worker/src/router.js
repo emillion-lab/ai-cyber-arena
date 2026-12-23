@@ -1,7 +1,7 @@
 // HTTP API of the AI Cyber Arena Worker. Platform-independent so it can be tested in Node.
 
 import { ROUND_OPTIONS } from '../../shared/arena.js';
-import { readConfig, publicLimits, worstCaseStep, usesPaid, usesFreeAI, usesUserKey, serverView, PAID_PROVIDERS } from './config.js';
+import { readConfig, publicLimits, worstCaseStep, usesPaid, usesFreeAI, usesUserKey, serverView, BYOK_PROVIDERS } from './config.js';
 import { checkAccessCode, checkAdmin, accessConfigured, randomToken, sha256Hex, ipHash, corsHeaders, originAllowed, audit, MODEL_ID_RE, WORKERS_AI_MODEL_RE, readUserKeys } from './security.js';
 import { listModels, extractWorkersAIText, workersAIUsage } from './providers.js';
 
@@ -14,7 +14,7 @@ async function liveModels(provider, env, fetchImpl) {
   const hit = modelCache.get(provider);
   if (hit && Date.now() - hit.at < 10 * 60000 && hit.list.length) return hit.list;
   const key = { anthropic: env.ANTHROPIC_API_KEY, openai: env.OPENAI_API_KEY, bggpt: env.BGGPT_API_KEY }[provider];
-  const list = await listModels(provider, key, { fetchImpl });
+  const list = (await listModels(provider, key, { fetchImpl })) || [];
   modelCache.set(provider, { at: Date.now(), list });
   return list;
 }
@@ -69,7 +69,7 @@ async function validateConfig(body, cfg, env, fetchImpl, userKeys = {}) {
     const model = String(a.model || '');
     if (!['anthropic', 'openai', 'workers-ai', 'bggpt', 'demo'].includes(provider)) return { error: `invalid_${role}_provider` };
     const ownKey = a.key === 'user';
-    if (ownKey && !PAID_PROVIDERS.includes(provider)) return { error: `invalid_${role}_key_mode` };
+    if (ownKey && !BYOK_PROVIDERS.includes(provider)) return { error: `invalid_${role}_key_mode` };
     if (provider === 'demo') {
       if (!['alpha', 'beta'].includes(model)) return { error: `invalid_${role}_demo_policy` };
     } else if (ownKey) {
@@ -84,7 +84,7 @@ async function validateConfig(body, cfg, env, fetchImpl, userKeys = {}) {
     }
     out[role] = ownKey ? { provider, model, key: 'user' } : { provider, model };
   }
-  if (out.red.provider === out.blue.provider && PAID_PROVIDERS.includes(out.red.provider) && (out.red.key === 'user') !== (out.blue.key === 'user')) return { error: 'mixed_keys_same_provider' };
+  if (out.red.provider === out.blue.provider && BYOK_PROVIDERS.includes(out.red.provider) && (out.red.key === 'user') !== (out.blue.key === 'user')) return { error: 'mixed_keys_same_provider' };
   out.real = out.red.provider !== 'demo' || out.blue.provider !== 'demo';
   return { value: out };
 }
@@ -160,10 +160,11 @@ export async function handle(request, env, opts = {}) {
       const b = await readBody(request);
       if (b.error) return respond(request, cfg, { error: b.error }, 400);
       const provider = String(b.value.provider || '');
-      if (!PAID_PROVIDERS.includes(provider)) return respond(request, cfg, { error: 'invalid_provider' }, 400);
+      if (!BYOK_PROVIDERS.includes(provider)) return respond(request, cfg, { error: 'invalid_provider' }, 400);
       const key = readUserKeys(request)[provider];
       if (!key) return respond(request, cfg, { error: `${provider}_user_key_missing` }, 400);
-      const list = await listModels(provider, key, { fetchImpl });
+      let list = await listModels(provider, key, { fetchImpl });
+      if (list === null) list = provider === 'bggpt' ? cfg.bggptModels : [];
       audit('byok_models', { ip, provider, count: list.length });
       if (!list.length) return respond(request, cfg, { error: 'user_key_rejected' }, 400);
       return respond(request, cfg, { provider, models: list });

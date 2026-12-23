@@ -490,9 +490,9 @@ const I18N = {
     title: 'Choose a battle', start: '▶ Start', demoT: 'Demo', demoD: 'Two scripted bots, no AI. Starts instantly, works offline.',
     freeT: 'Free AI', freeD: 'Real open AI models on Cloudflare. Pick who attacks and who defends. Free, no code needed.',
     pickRed: '🔴 Attacker', pickBlue: '🔵 Defender',
-    ownT: 'Your API key', ownD: 'Put in your own Claude and/or GPT key and let the models fight. You pay your provider.',
-    ownAPh: 'Anthropic key (sk-ant-…)', ownOPh: 'OpenAI key (sk-…)', ownLoad: 'Load models',
-    ownNote: "The key stays only in this tab's memory (gone on reload). It goes to our Worker only with each battle request, is passed straight to Anthropic/OpenAI and is never saved or logged.",
+    ownT: 'Your API key', ownD: 'Put in your own Claude, GPT and/or BgGPT key and let the models fight. You pay your provider.',
+    ownAPh: 'Anthropic key (sk-ant-…)', ownOPh: 'OpenAI key (sk-…)', ownBPh: 'BgGPT key (INSAIT)', ownLoad: 'Load models',
+    ownNote: "The key stays only in this tab's memory (gone on reload). It goes to our Worker only with each battle request, is passed straight to Anthropic/OpenAI/INSAIT and is never saved or logged.",
     ownNeed: 'Enter at least one key.', ownBad: 'This does not look like a valid key: ', ownLoading: 'Checking the key with the provider…',
     ownReady: 'Key works · choose the fighters (open models are free)', ownRestore: 'Restored your battle. Your key was not kept: enter it in “Your API key”, press Load models, then RESUME.',
     paidT: 'Claude vs GPT', paidD: 'The paid models from Anthropic and OpenAI.',
@@ -508,9 +508,9 @@ const I18N = {
     title: 'Избери битка', start: '▶ Старт', demoT: 'Демо', demoD: 'Два скриптирани бота, без AI. Тръгва веднага, работи и без интернет.',
     freeT: 'Безплатен AI', freeD: 'Истински отворени AI модели в Cloudflare. Избери кой напада и кой защитава. Безплатно, без код.',
     pickRed: '🔴 Нападател', pickBlue: '🔵 Защитник',
-    ownT: 'Твой API ключ', ownD: 'Сложи свой ключ за Claude и/или GPT и пусни моделите да се бият. Плащаш ти на доставчика си.',
-    ownAPh: 'Anthropic ключ (sk-ant-…)', ownOPh: 'OpenAI ключ (sk-…)', ownLoad: 'Зареди моделите',
-    ownNote: 'Ключът стои само в паметта на този раздел (изчезва при презареждане). Отива към нашия Worker само със заявките на битката, предава се направо на Anthropic/OpenAI и никъде не се записва.',
+    ownT: 'Твой API ключ', ownD: 'Сложи свой ключ за Claude, GPT и/или BgGPT и пусни моделите да се бият. Плащаш ти на доставчика си.',
+    ownAPh: 'Anthropic ключ (sk-ant-…)', ownOPh: 'OpenAI ключ (sk-…)', ownBPh: 'BgGPT ключ (INSAIT)', ownLoad: 'Зареди моделите',
+    ownNote: 'Ключът стои само в паметта на този раздел (изчезва при презареждане). Отива към нашия Worker само със заявките на битката, предава се направо на Anthropic/OpenAI/INSAIT и никъде не се записва.',
     ownNeed: 'Въведи поне един ключ.', ownBad: 'Това не прилича на валиден ключ: ', ownLoading: 'Проверявам ключа при доставчика…',
     ownReady: 'Ключът работи · избери бойците (отворените модели са безплатни)', ownRestore: 'Битката е възстановена. Ключът не се пази: въведи го в „Твой API ключ“, натисни Зареди моделите, после ПРОДЪЛЖИ.',
     paidT: 'Claude срещу GPT', paidD: 'Платените модели на Anthropic и OpenAI.',
@@ -642,16 +642,20 @@ function fillFreePickers() {
 }
 
 // ---- bring your own key (memory only)
-const OWN_RE = { anthropic: /^sk-ant-[A-Za-z0-9_\-]{20,200}$/, openai: /^sk-[A-Za-z0-9_\-]{20,300}$/ };
+const OWN_RE = { anthropic: /^sk-ant-[A-Za-z0-9_\-]{20,200}$/, openai: /^sk-[A-Za-z0-9_\-]{20,300}$/, bggpt: /^[A-Za-z0-9_\-.]{16,300}$/ };
+const OWN_NAME = { anthropic: 'Anthropic', openai: 'OpenAI', bggpt: 'BgGPT' };
 async function loadOwnModels() {
   const keys = {};
   const a = $('qOwnAnthropic').value.trim();
   const o = $('qOwnOpenAI').value.trim();
-  if (!a && !o) { setCardStatus('qOwnStatus', t('ownNeed')); return; }
+  const b = $('qOwnBgGPT').value.trim();
+  if (!a && !o && !b) { setCardStatus('qOwnStatus', t('ownNeed')); return; }
   if (a && !OWN_RE.anthropic.test(a)) { setCardStatus('qOwnStatus', t('ownBad') + 'Anthropic'); return; }
   if (o && (!OWN_RE.openai.test(o) || o.startsWith('sk-ant-'))) { setCardStatus('qOwnStatus', t('ownBad') + 'OpenAI'); return; }
+  if (b && !OWN_RE.bggpt.test(b)) { setCardStatus('qOwnStatus', t('ownBad') + 'BgGPT'); return; }
   if (a) keys.anthropic = a;
   if (o) keys.openai = o;
+  if (b) keys.bggpt = b;
   setCardStatus('qOwnStatus', t('ownLoading'));
   $('qOwnLoad').disabled = true;
   const api = new ArenaAPI(currentWorkerUrl(), '', keys);
@@ -661,7 +665,7 @@ async function loadOwnModels() {
     for (const p of Object.keys(keys)) {
       const r = await api.ownModels(p);
       if (r.status === 200) for (const m of r.data.models) opts.push({ provider: p, model: m, key: 'user' });
-      else errors.push(`${p === 'anthropic' ? 'Anthropic' : 'OpenAI'}: ${explain(r)}`);
+      else errors.push(`${OWN_NAME[p]}: ${explain(r)}`);
     }
   } catch (e) { errors.push(e.message); }
   $('qOwnLoad').disabled = false;

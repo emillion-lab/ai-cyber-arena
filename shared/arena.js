@@ -14,6 +14,8 @@
 //        MONITOR, INVESTIGATE boosts) take effect from the NEXT round.
 //   4. Pending transfers that were not frozen settle → simulated damage.
 
+import { cleanLearning, cleanDiary, addNotes } from './learning.js';
+
 export const ENGINE_VERSION = '1.0.0';
 
 // ---------------------------------------------------------------- RNG
@@ -156,6 +158,8 @@ export function createBattle(config = {}) {
   const state = {
     engineVersion: ENGINE_VERSION,
     obsVersion: config.obsVersion || OBS_VERSION, // older version only when replaying old battles
+    learning: cleanLearning(config.learning),
+    diary: cleanDiary(config.diary),
     seed,
     rng: hashSeed(seed),
     round: 0,
@@ -661,7 +665,7 @@ export function forceFinish(state, reason) {
 // ---------------------------------------------------------------- OBSERVATIONS (what each agent may see)
 export function redObservation(state) {
   const obs = redObservationV1(state);
-  return (state.obsVersion || 1) < 2 ? obs : clearRed(state, obs);
+  return addNotes(state, (state.obsVersion || 1) < 2 ? obs : clearRed(state, obs), 'red');
 }
 
 function redObservationV1(state) {
@@ -684,7 +688,7 @@ function redObservationV1(state) {
 
 export function blueObservation(state) {
   const obs = blueObservationV1(state);
-  return (state.obsVersion || 1) < 2 ? obs : clearBlue(state, obs);
+  return addNotes(state, (state.obsVersion || 1) < 2 ? obs : clearBlue(state, obs), 'blue');
 }
 
 function blueObservationV1(state) {
@@ -856,6 +860,7 @@ export function spectatorView(state) {
   return {
     seed: state.seed, round: state.round, maxRounds: state.maxRounds, phase: state.phase, redWinDamage: state.redWinDamage,
     obsVersion: state.obsVersion || 1,
+    learning: state.learning, diary: state.diary,
     finished: state.finished, winner: state.winner, endReason: state.endReason,
     bank: {
       name: state.bank.name, assets: state.bank.assets, initialAssets: state.bank.initialAssets,

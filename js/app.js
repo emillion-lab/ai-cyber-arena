@@ -1,9 +1,10 @@
 // AI Cyber Arena — browser controller.
 import { replay, actionLog, historyToCSV, fingerprint, ENGINE_VERSION, ROUND_OPTIONS } from '../shared/arena.js';
-import { LocalRunner, RemoteRunner, ArenaAPI, label, explain } from './api.js?v=20261223c';
-import { renderSnapshot, renderEmpty, setNotice, renderChampionship } from './ui.js?v=20261223d';
-import { renderStory, agentName, agentMeta } from './story.js?v=20261223d';
-import { addToHistory, selectBattles, renderReport } from './report.js?v=20261223d';
+import { cleanLearning, cleanDiary, diaryEntries, collectLessons } from '../shared/learning.js';
+import { LocalRunner, RemoteRunner, ArenaAPI, label, explain } from './api.js?v=20261223e';
+import { renderSnapshot, renderEmpty, setNotice, renderChampionship } from './ui.js?v=20261223e';
+import { renderStory, agentName, agentMeta } from './story.js?v=20261223e';
+import { addToHistory, selectBattles, renderReport } from './report.js?v=20261223e';
 
 const $ = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -54,7 +55,66 @@ function readConfig() {
     seed: ($('seed').value || 'seed').replace(/[^A-Za-z0-9_.:\-]/g, '').slice(0, 64) || 'seed',
     red: agentFromForm('red'),
     blue: agentFromForm('blue'),
+    learning: { red: $('learnRed').value, blue: $('learnBlue').value },
   };
+}
+
+// ------------------------------------------------------------ learning: mode and diary (this browser only)
+const LS_LEARN = 'arena.learning';
+const LS_DIARY = 'arena.diary';
+const diaryKey = (role, a) => `${role}|${a.provider}:${a.model}`;
+function readDiary() {
+  try { return JSON.parse(localStorage.getItem(LS_DIARY) || '{}') || {}; } catch { return {}; }
+}
+function withLearning(cfg) {
+  const learning = { red: $('learnRed').value, blue: $('learnBlue').value };
+  const all = readDiary();
+  const pick = (role) => (learning[role] === 'diary' ? (all[diaryKey(role, cfg[role])] || []) : []);
+  return { ...cfg, learning, diary: { red: pick('red'), blue: pick('blue') } };
+}
+function keepDiary(snap) {
+  if (snap.status !== 'finished' || !snap.view || !snap.view.learning) return;
+  const all = readDiary();
+  const done = all.done || [];
+  const id = `${snap.id || 'local'}:${snap.view.fingerprint}`;
+  if (done.includes(id)) return;
+  for (const role of ['red', 'blue']) {
+    const a = snap.config[role];
+    if (snap.view.learning[role] !== 'diary' || a.provider === 'demo') continue;
+    const key = diaryKey(role, a);
+    all[key] = cleanDiary({ [role]: [...(all[key] || []), ...diaryEntries(snap.view, role)] })[role];
+  }
+  all.done = [...done, id].slice(-30);
+  try { localStorage.setItem(LS_DIARY, JSON.stringify(all)); } catch { /* storage unavailable */ }
+  updateDiaryInfo();
+}
+function updateDiaryInfo() {
+  const all = readDiary();
+  const n = Object.entries(all).reduce((a, [k, v]) => a + (k === 'done' ? 0 : v.length), 0);
+  $('learnCount').textContent = String(n);
+  $('learnClear').disabled = !n;
+}
+function initLearning() {
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(LS_LEARN) || '{}') || {}; } catch { /* ignore */ }
+  const mode = cleanLearning(saved);
+  $('learnRed').value = mode.red;
+  $('learnBlue').value = mode.blue;
+  for (const id of ['learnRed', 'learnBlue']) {
+    $(id).addEventListener('change', () => {
+      try { localStorage.setItem(LS_LEARN, JSON.stringify({ red: $('learnRed').value, blue: $('learnBlue').value })); } catch { /* ignore */ }
+    });
+  }
+  $('learnExport').addEventListener('click', () => {
+    const data = collectLessons(history, readDiary());
+    if (!data.lessons.length && !Object.keys(data.diary).length) { setNotice(t('learnNone')); return; }
+    download(`arena-lessons-${stamp()}.json`, JSON.stringify(data, null, 2), 'application/json');
+  });
+  $('learnClear').addEventListener('click', () => {
+    try { localStorage.removeItem(LS_DIARY); } catch { /* ignore */ }
+    updateDiaryInfo();
+  });
+  updateDiaryInfo();
 }
 const isReal = (cfg) => cfg.red.provider !== 'demo' || cfg.blue.provider !== 'demo';
 // Claude/GPT cost money and need the access code; free open models (Workers AI) do not.
@@ -166,14 +226,14 @@ function show(snap, newRound) {
   app.snap = snap;
   renderSnapshot(snap, { newRound });
   renderStory(snap, lang);
-  if (['finished', 'stopped'].includes(snap.status)) remember(snap);
+  if (['finished', 'stopped'].includes(snap.status)) { remember(snap); keepDiary(snap); }
   updateReportButton();
   updateBadge();
   if (snap.notice) setNotice(snap.notice);
 }
 
 async function startBattle(override) {
-  const cfg = override && override.red ? override : readConfig();
+  const cfg = withLearning(override && override.red ? override : readConfig());
   try {
     app.runner = makeRunner(cfg);
     setNotice(isReal(cfg) ? 'Creating battle on the Worker…' : 'Demo battle running locally with scripted agents (no AI).', !isReal(cfg));
@@ -519,6 +579,8 @@ const I18N = {
     paidT: 'Claude vs GPT', paidD: 'The paid models from Anthropic and OpenAI.',
     remember: 'Remember on this device', codePh: 'Access code', pause: 'PAUSE', resume: 'RESUME', stop: 'STOP', new: 'NEW BATTLE',
     report: '📄 Battle report (HTML)',
+    learnT: '🧠 Learning (optional)', learnRedL: 'Attacker learns', learnBlueL: 'Defender learns', lOff: 'No lessons', lTurn: 'From the previous turn', lDiary: 'Turns + diary between battles', learnClearL: 'Clear diary', learnExportL: '⬇ Download lessons (JSON)', learnNone: 'No lessons yet: turn learning on and play a battle with real models.',
+    learnNote: 'Models do not retrain: they re-read their own short notes. Scripted demo bots do not learn. Notes in the diary:',
     advanced: '⚙ Advanced settings', needCode: 'Claude vs GPT costs money: enter the access code once, then press Start.', bgNeedCode: 'BgGPT runs on the owner\'s INSAIT key: enter the access code once, then press Start.', wrongCode: 'Access code is wrong.', freeLimit: 'Free AI limit for today is used up. Try again tomorrow — Demo still works.',
     checking: 'Checking the Worker…', noWorker: 'The Worker is not reachable right now. Demo still works.',
     freeReady: 'Ready · free', paidNoKeys: 'Not available: the Claude and GPT API keys are not set on the Worker.',
@@ -538,6 +600,8 @@ const I18N = {
     paidT: 'Claude срещу GPT', paidD: 'Платените модели на Anthropic и OpenAI.',
     remember: 'Запомни на това устройство', codePh: 'Код за достъп', pause: 'ПАУЗА', resume: 'ПРОДЪЛЖИ', stop: 'СТОП', new: 'НОВА БИТКА',
     report: '📄 Отчет за битките (HTML)',
+    learnT: '🧠 Учене (по желание)', learnRedL: 'Нападателят се учи', learnBlueL: 'Защитникът се учи', lOff: 'Без поуки', lTurn: 'Поука от предния ход', lDiary: 'Ходове + дневник между битките', learnClearL: 'Изчисти дневника', learnExportL: '⬇ Изтегли поуките (JSON)', learnNone: 'Още няма поуки: включи ученето и пусни битка с истински модели.',
+    learnNote: 'Моделите не се дообучават: препрочитат свои кратки бележки. Демо ботовете не се учат. Бележки в дневника:',
     advanced: '⚙ Разширени настройки', needCode: 'Claude срещу GPT струва пари: въведи кода веднъж и натисни Старт.', bgNeedCode: 'BgGPT работи с ключа на собственика към INSAIT: въведи кода за достъп веднъж и натисни Старт.', wrongCode: 'Грешен код за достъп.', freeLimit: 'Безплатният AI лимит за днес е изчерпан. Опитай утре — Демото работи.',
     checking: 'Проверявам Worker-а…', noWorker: 'Worker-ът не отговаря в момента. Демото работи.',
     freeReady: 'Готово · безплатно', paidNoKeys: 'Не е налично: ключовете за Claude и GPT не са сложени в Worker-а.',
@@ -724,6 +788,7 @@ async function startOwn() {
 }
 
 function initQuickStart() {
+  initLearning();
   $('qOwnLoad').addEventListener('click', loadOwnModels);
   $('qOwn').addEventListener('click', startOwn);
   const code = storedCode();

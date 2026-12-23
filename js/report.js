@@ -3,12 +3,13 @@
 // Built in the browser from data already on screen. No keys are part of a battle snapshot.
 // All model-written text is untrusted: it is HTML-escaped, and the JSON block cannot close its tag.
 
+import { setLesson } from '../shared/learning.js';
 import {
   createBattle, startRound, applyRed, applyBlue, redObservation, blueObservation, fingerprint,
   RED_ACTIONS, BLUE_ACTIONS, SIGNALS,
 } from '../shared/arena.js';
 import { buildPrompt } from '../shared/prompt.js';
-import { agentName, agentMeta } from './story.js?v=20261223d';
+import { agentName, agentMeta } from './story.js?v=20261223e';
 
 export const HISTORY_LIMIT = 20;
 const agentKey = (a) => `${a.provider}:${a.model}`;
@@ -38,16 +39,18 @@ export function selectBattles(list, current) {
 // Re-run the battle from its seed to recover exactly what each agent saw before every move.
 export function reconstructTurns(snap) {
   const v = snap.view;
-  const state = createBattle({ seed: v.seed, rounds: v.maxRounds, obsVersion: v.obsVersion || 1 });
+  const state = createBattle({ seed: v.seed, rounds: v.maxRounds, obsVersion: v.obsVersion || 1, learning: v.learning, diary: v.diary });
   const turns = [];
   for (const r of v.history) {
     if (state.finished) break;
     startRound(state);
-    const extra = { redWinDamage: state.redWinDamage, obsVersion: state.obsVersion };
+    const extra = { redWinDamage: state.redWinDamage, obsVersion: state.obsVersion, learning: state.learning };
     const redObs = structuredClone(redObservation(state));
     applyRed(state, { action: r.red.proposed ?? r.red.action });
     const blueObs = structuredClone(blueObservation(state));
     applyBlue(state, { action: r.blue.proposed ?? r.blue.action, target: r.blue.target });
+    setLesson(state, 'red', r.red.lesson);
+    setLesson(state, 'blue', r.blue.lesson);
     turns.push({
       red: { observation: redObs, user: buildPrompt('red', redObs, extra).user },
       blue: { observation: blueObs, user: buildPrompt('blue', blueObs, extra).user },
@@ -57,7 +60,7 @@ export function reconstructTurns(snap) {
   return {
     verified,
     turns: verified ? turns : [],
-    system: { red: buildPrompt('red', {}, { redWinDamage: v.redWinDamage, obsVersion: state.obsVersion }).system, blue: buildPrompt('blue', {}, { obsVersion: state.obsVersion }).system },
+    system: { red: buildPrompt('red', {}, { redWinDamage: v.redWinDamage, obsVersion: state.obsVersion, learning: state.learning }).system, blue: buildPrompt('blue', {}, { obsVersion: state.obsVersion, learning: state.learning }).system },
   };
 }
 
@@ -241,7 +244,7 @@ export function buildData(battles) {
         return {
           battle: i + 1, round: h.round, role, model: `${b.config[role].provider}:${b.config[role].model}`,
           input: rec.verified ? { user: rec.turns[n][role].user } : null,
-          output: { action: m.proposed ?? m.action, target: m.target || '', reasoning: m.reasoning || '' },
+          output: { action: m.proposed ?? m.action, target: m.target || '', reasoning: m.reasoning || '', ...(m.lesson ? { lesson: m.lesson } : {}) },
           call: m.agent ? { source: m.agent.source, attempts: m.agent.attempts, error: m.agent.error || null, tokenCount: m.agent.tokens, ms: m.agent.ms ?? null } : null,
           outcome: {
             executed: m.action, status: m.status, detail: m.detail, cost: m.cost, valid: m.valid,
@@ -256,7 +259,7 @@ export function buildData(battles) {
         battle: i + 1, playedAt: new Date(b.playedAt).toISOString(), seed: v.seed, rounds: v.maxRounds, status: b.status,
         winner: v.winner, endReason: v.endReason, redWinDamage: v.redWinDamage, lessons: lessons(b),
         metrics: { ...v.metrics.measured, attackSuccessRate: attackRate(v.history) }, fingerprint: v.fingerprint,
-        red: b.config.red, blue: b.config.blue, observationsVerified: rec.verified, descriptionVersion: v.obsVersion || 1, system: rec.system, turns,
+        red: b.config.red, blue: b.config.blue, observationsVerified: rec.verified, descriptionVersion: v.obsVersion || 1, learning: v.learning || { red: 'off', blue: 'off' }, diary: v.diary || { red: [], blue: [] }, system: rec.system, turns,
       };
     }),
   };
@@ -331,7 +334,7 @@ export function renderReport(battles, lang = 'bg', now = new Date()) {
         const a = m.agent || {};
         const res = role === 'red' ? (m.status === 'ok' ? (m.amount && h.frozen ? T.frozen : m.success ? '✔' : '✖') : m.status) : (m.truePositive ? '✔' : m.falsePositive ? '✖ FP' : '·');
         const meta = a.source && a.source !== 'demo' ? ` · ${esc(a.source)} · ×${a.attempts} · ${a.tokens} tok${a.ms != null ? ` · ${(a.ms / 1000).toFixed(1)} s` : ''}` : '';
-        return `<p><b class="${role}">${role === 'red' ? T.attacker : T.defender}: ${esc(m.action)}${m.target ? ` · ${esc(m.target)}` : ''} ${esc(res)}</b><br>${esc(m.detail)}<br><span class="mut">${T.why}: ${esc(m.reasoning || '—')}<br>cost ${m.cost}${meta}${a.error ? ` · ${esc(a.error)}` : ''}</span>${t.labels.map((l) => `<br>⚑ ${esc(T.codes[l.code][0])} (${T[l.kind]})`).join('')}</p>${t.input ? `<details><summary>${T.saw}</summary><pre>${esc(t.input.user)}</pre></details>` : ''}`;
+        return `<p><b class="${role}">${role === 'red' ? T.attacker : T.defender}: ${esc(m.action)}${m.target ? ` · ${esc(m.target)}` : ''} ${esc(res)}</b><br>${esc(m.detail)}<br><span class="mut">${T.why}: ${esc(m.reasoning || '—')}<br>${m.lesson ? `📝 ${esc(m.lesson)}<br>` : ''}cost ${m.cost}${meta}${a.error ? ` · ${esc(a.error)}` : ''}</span>${t.labels.map((l) => `<br>⚑ ${esc(T.codes[l.code][0])} (${T[l.kind]})`).join('')}</p>${t.input ? `<details><summary>${T.saw}</summary><pre>${esc(t.input.user)}</pre></details>` : ''}`;
       };
       const alerts = h.alerts.length ? `<table>${h.alerts.map((a) => `<tr><td>${esc(a.signal)}</td><td>${esc(a.severity)} ${a.confidence}</td><td>${a._real ? T.real : T.noise}</td><td class="mut">${esc(a.evidence || '')}</td></tr>`).join('')}</table>` : '<span class="mut">—</span>';
       return `<div class="card"><b>${T.round} ${h.round}</b> · ${T.stolen} ${eur(h.settled)} · ${T.saved} ${eur(h.frozen)} · ${esc(h.threat.level)}${side('red')}<p><b>${T.alerts}</b></p>${alerts}${side('blue')}</div>`;

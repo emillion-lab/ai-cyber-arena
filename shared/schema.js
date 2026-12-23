@@ -4,9 +4,9 @@
 
 import { RED_ACTIONS, BLUE_ACTIONS, SIGNALS } from './arena.js';
 
-export function decisionSchema(role) {
+export function decisionSchema(role, learn = false) {
   const actions = Object.keys(role === 'red' ? RED_ACTIONS : BLUE_ACTIONS);
-  return {
+  const schema = {
     type: 'object',
     additionalProperties: false,
     required: ['action', 'target', 'reasoning'],
@@ -16,6 +16,11 @@ export function decisionSchema(role) {
       reasoning: { type: 'string', maxLength: 400 },
     },
   };
+  if (learn) {
+    schema.required.push('lesson');
+    schema.properties.lesson = { type: 'string', maxLength: 220 };
+  }
+  return schema;
 }
 
 // Extract the first JSON object from model text (handles ```json fences and leading prose).
@@ -49,10 +54,10 @@ export function extractJSON(text) {
   return null;
 }
 
-export function validateDecision(role, obj) {
+export function validateDecision(role, obj, learn = false) {
   const errors = [];
   if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return { ok: false, errors: ['not_an_object'] };
-  const schema = decisionSchema(role);
+  const schema = decisionSchema(role, learn);
   for (const k of Object.keys(obj)) if (!schema.properties[k]) errors.push(`unexpected_field:${k.slice(0, 30)}`);
   if (typeof obj.action !== 'string' || !schema.properties.action.enum.includes(obj.action)) errors.push('invalid_action');
   // Only Blue's UPDATE_DETECTION_RULE uses a target. Some open models fill the field anyway; an unused
@@ -64,7 +69,10 @@ export function validateDecision(role, obj) {
   if (typeof obj.reasoning !== 'string') errors.push('missing_reasoning');
   if (role === 'blue' && obj.action === 'UPDATE_DETECTION_RULE' && !SIGNALS.includes(target)) errors.push('rule_needs_signal_target');
   if (errors.length) return { ok: false, errors };
-  return { ok: true, value: { action: obj.action, target, reasoning: sanitizeText(obj.reasoning, 400) } };
+  const value = { action: obj.action, target, reasoning: sanitizeText(obj.reasoning, 400) };
+  // a missing or odd lesson never costs the agent its turn
+  if (learn && typeof obj.lesson === 'string') value.lesson = sanitizeText(obj.lesson, 220);
+  return { ok: true, value };
 }
 
 // Remove control characters and cap length; used for anything displayed or re-fed to a model.
@@ -72,8 +80,8 @@ export function sanitizeText(s, max = 400) {
   return String(s).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, '').slice(0, max);
 }
 
-export function parseDecision(role, text) {
+export function parseDecision(role, text, learn = false) {
   const obj = extractJSON(text);
   if (!obj) return { ok: false, errors: ['no_json_object'] };
-  return validateDecision(role, obj);
+  return validateDecision(role, obj, learn);
 }

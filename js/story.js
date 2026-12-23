@@ -1,7 +1,7 @@
 // Plain-language view of a battle: who fights whom, the money, one sentence per round, verdict.
 // Everything is computed from engine data already on screen; text goes in via textContent only.
 
-import { h } from './ui.js?v=20261223d';
+import { h } from './ui.js?v=20261223e';
 
 const $ = (id) => document.getElementById(id);
 const eur = (n) => `${Math.round(Number(n) || 0).toLocaleString('de-DE')} €`;

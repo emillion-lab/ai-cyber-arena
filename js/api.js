@@ -13,7 +13,7 @@ export const label = (a) => {
 export class LocalRunner {
   constructor(config) {
     this.config = config;
-    this.state = createBattle({ seed: config.seed, rounds: config.rounds });
+    this.state = createBattle({ seed: config.seed, rounds: config.rounds, learning: config.learning, diary: config.diary });
     const ag = demoAgents(config.red.model, config.blue.model);
     this.agents = ag;
     this.status = 'ready';

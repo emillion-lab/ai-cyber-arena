@@ -63,7 +63,7 @@ export function renderSnapshot(snap, opts = {}) {
   $('redOutcome').textContent = last
     ? `${last.red.status === 'ok' ? (last.red.amount && last.frozen ? '✖ frozen' : last.red.success ? '✔ success' : '✖ failed') : '⚠ ' + last.red.status} · cost ${last.red.cost} · ${sourceTag(last.red.agent)}${last.red.valid === false ? ' · rejected: ' + last.red.rejectedReason : ''}`
     : '';
-  $('redReason').textContent = last ? (last.red.reasoning || '(no reasoning given)') : 'Waiting for the battle to start.';
+  $('redReason').textContent = last ? (last.red.reasoning || '(no reasoning given)') + (last.red.lesson ? ` 📝 ${last.red.lesson}` : '') : 'Waiting for the battle to start.';
   replace($('redFoot'),
     h('span', { class: `chip ${red.intel ? 'on' : ''}` }, `intel ${red.intel}/3`),
     h('span', { class: `chip ${v && v.bank.compromised ? 'bad' : ''}` }, `accounts ${v ? v.bank.compromised : 0}`),
@@ -82,7 +82,7 @@ export function renderSnapshot(snap, opts = {}) {
   $('blueOutcome').textContent = last
     ? `${last.blue.truePositive ? '✔ effective' : last.blue.falsePositive ? '✖ false positive' : '· neutral'} · cost ${last.blue.cost} · ${sourceTag(last.blue.agent)}${last.blue.valid === false ? ' · rejected: ' + last.blue.rejectedReason : ''}`
     : '';
-  $('blueReason').textContent = last ? (last.blue.reasoning || '(no reasoning given)') : 'Waiting for telemetry.';
+  $('blueReason').textContent = last ? (last.blue.reasoning || '(no reasoning given)') + (last.blue.lesson ? ` 📝 ${last.blue.lesson}` : '') : 'Waiting for telemetry.';
   const m = v ? v.metrics.measured : null;
   replace($('blueRecord'),
     h('span', { class: 'chip good' }, `frozen ${m ? m.blockedTransactions : 0}`),

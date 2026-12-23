@@ -6,6 +6,7 @@ import {
   createBattle, startRound, applyRed, applyBlue, redObservation, blueObservation,
   spectatorView, forceFinish, historyToCSV,
 } from '../../shared/arena.js';
+import { setLesson } from '../../shared/learning.js';
 import { decide } from './agents.js';
 import { readConfig, costUSD, worstCaseStep, serverView } from './config.js';
 import { audit } from './security.js';
@@ -42,7 +43,7 @@ export class BattleCore {
 
   async init({ id, config, tokenHash }) {
     if (await this.load()) return json({ error: 'exists' }, 409);
-    const state = createBattle({ seed: config.seed, rounds: config.rounds });
+    const state = createBattle({ seed: config.seed, rounds: config.rounds, learning: config.learning, diary: config.diary });
     const rec = {
       id, config, tokenHash, state,
       status: 'ready', // ready | running | paused | stopped | finished
@@ -117,7 +118,7 @@ export class BattleCore {
       if (rec.status === 'ready') rec.status = 'running';
       const work = structuredClone(rec.state);
       startRound(work);
-      const extra = { redWinDamage: work.redWinDamage, obsVersion: work.obsVersion };
+      const extra = { redWinDamage: work.redWinDamage, obsVersion: work.obsVersion, learning: work.learning };
       const t0 = Date.now();
       const red = await decide({ role: 'red', agent: rec.config.red, observation: redObservation(work), env: this.env, cfg, signal, fetchImpl: this.fetchImpl, extra, userKeys });
       const redMs = Date.now() - t0;
@@ -134,6 +135,8 @@ export class BattleCore {
       const last = work.history[work.history.length - 1];
       last.red.agent = meta(red, rec.config.red, redMs);
       last.blue.agent = meta(blue, rec.config.blue, blueMs);
+      setLesson(work, 'red', red.proposal.lesson);
+      setLesson(work, 'blue', blue.proposal.lesson);
       // keep the latest control status (a pause may have arrived while we waited on a model)
       const fresh = await this.load();
       rec.state = work;

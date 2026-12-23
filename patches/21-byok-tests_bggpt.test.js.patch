@@ -1,0 +1,56 @@
+diff --git a/tests/bggpt.test.js b/tests/bggpt.test.js
+index 312e64d..b848e01 100644
+--- a/tests/bggpt.test.js
++++ b/tests/bggpt.test.js
+@@ -98,3 +98,51 @@ test('without an operator key BgGPT is refused as not configured', async () => {
+   assert.equal(c.status, 400);
+   assert.equal(c.data.error, 'bggpt_not_configured');
+ });
++
++// ---- bring your own BgGPT key: kept in the visitor's tab, sent per request, no access code
++function fakeBgList(status = 200) {
++  const inner = fakeBg();
++  const impl = async (url, init) => {
++    if (String(url).endsWith('/models')) {
++      inner.calls.push({ url, headers: (init && init.headers) || {}, list: true });
++      if (status !== 200) return new Response('{}', { status });
++      return new Response(JSON.stringify({ data: [{ id: 'BgGPT-4-G4-31B' }, { id: 'BgGPT-4-G4-31B-long' }, { id: 'BgGPT-4-Q3.8-27B' }] }), { status: 200 });
++    }
++    return inner.impl(url, init);
++  };
++  return { impl, calls: inner.calls };
++}
++const OWN = { [['X', 'User', 'BgGPT', 'Key'].join('-')]: ['visitor', 'owned', 'bg', 'value'].join('-') };
++
++test('own BgGPT key: models listed with the key, battle runs without the access code', async () => {
++  const fp = fakeBgList();
++  const env = makeEnv({ BGGPT_MODELS: 'BgGPT-4-G4-31B' }, { fetchImpl: fp.impl });
++  const m = await call(env, fp, '/api/byok/models', { method: 'POST', body: { provider: 'bggpt' }, headers: OWN });
++  assert.equal(m.status, 200, JSON.stringify(m.data));
++  assert.deepEqual(m.data.models, ['BgGPT-4-G4-31B', 'BgGPT-4-Q3.8-27B']);
++  assert.equal(fp.calls[0].headers.Authorization, `Bearer ${Object.values(OWN)[0]}`);
++  const body = { ...cfgBg, blue: { provider: 'bggpt', model: 'BgGPT-4-Q3.8-27B', key: 'user' } };
++  const miss = await call(env, fp, '/api/battles', { method: 'POST', body });
++  assert.equal(miss.data.error, 'bggpt_user_key_missing');
++  const c = await call(env, fp, '/api/battles', { method: 'POST', body, headers: OWN });
++  assert.equal(c.status, 201, JSON.stringify(c.data));
++  const s = await call(env, fp, `/api/battles/${c.data.battleId}/step`, { method: 'POST', body: {}, headers: { ...OWN, 'X-Battle-Token': c.data.token } });
++  assert.equal(s.status, 200, JSON.stringify(s.data));
++  assert.equal(s.data.battle.view.history[0].blue.agent.source, 'llm');
++  const used = fp.calls.find((x) => !x.list);
++  assert.equal(used.headers.Authorization, `Bearer ${Object.values(OWN)[0]}`);
++  assert.ok(!JSON.stringify(s.data).includes(Object.values(OWN)[0]));
++  const st = await call(env, fp, '/api/status', {});
++  assert.equal(st.data.today.freeAiRounds, 0);
++});
++
++test('own BgGPT key: a rejected key is reported, a missing list falls back to the configured models', async () => {
++  const bad = fakeBgList(401);
++  const env1 = makeEnv({ BGGPT_MODELS: 'BgGPT-4-G4-31B' }, { fetchImpl: bad.impl });
++  const r1 = await call(env1, bad, '/api/byok/models', { method: 'POST', body: { provider: 'bggpt' }, headers: OWN });
++  assert.equal(r1.data.error, 'user_key_rejected');
++  const none = fakeBgList(404);
++  const env2 = makeEnv({ BGGPT_MODELS: 'BgGPT-4-G4-31B' }, { fetchImpl: none.impl });
++  const r2 = await call(env2, none, '/api/byok/models', { method: 'POST', body: { provider: 'bggpt' }, headers: OWN });
++  assert.deepEqual(r2.data.models, ['BgGPT-4-G4-31B']);
++});

@@ -1,33 +1,19 @@
-== apply-patch Tue Dec 22 17:16:33 UTC 2026 ==
---- patches/18-bggpt-agents.patch ---
+== apply-patch Wed Dec 23 07:14:29 UTC 2026 ==
+--- patches/21-byok-index.html.patch ---
 applied
---- patches/18-bggpt-config.patch ---
+--- patches/21-byok-js_api.js.patch ---
 applied
---- patches/18-bggpt-providers.patch ---
+--- patches/21-byok-js_app.js.patch ---
 applied
---- patches/18-bggpt-router.patch ---
+--- patches/21-byok-tests_bggpt.test.js.patch ---
 applied
---- patches/18-bggpt-wrangler.patch ---
+--- patches/21-byok-worker_src_config.js.patch ---
 applied
---- patches/19-bggpt-web.patch ---
+--- patches/21-byok-worker_src_providers.js.patch ---
 applied
---- patches/20-bggpt-tests.patch ---
+--- patches/21-byok-worker_src_router.js.patch ---
 applied
-# pass 71
-# fail 0
---- wrangler dry-run exit 0 ---
-env.MAX_FREE_AI_ROUNDS_PER_DAY ("150")                                           Environment Variable      
-env.RATE_LIMIT_PER_MINUTE ("60")                                                 Environment Variable      
-env.REQUEST_TIMEOUT_MS ("45000")                                                 Environment Variable      
-env.ANTHROPIC_MODELS ("")                                                        Environment Variable      
-env.OPENAI_MODELS ("")                                                           Environment Variable      
-env.BGGPT_MODELS ("BgGPT-4-Q3.8-27B,BgGPT-4-G4-31B,bggpt...")                    Environment Variable      
-env.BGGPT_PUBLIC ("false")                                                       Environment Variable      
-env.WORKERS_AI_MODELS ("@cf/openai/gpt-oss-120b,@cf/meta/llam...")               Environment Variable      
-env.DEFAULT_ANTHROPIC_MODEL ("")                                                 Environment Variable      
-env.DEFAULT_OPENAI_MODEL ("")                                                    Environment Variable      
-env.PRICING_JSON ("{}")                                                          Environment Variable      
-
---dry-run: exiting now.
-
-Cloudflare collects anonymous telemetry about your usage of Wrangler. Learn more at https://github.com/cloudflare/workers-sdk/tree/main/packages/wrangler/telemetry.md
+--- patches/21-byok-worker_src_security.js.patch ---
+error: corrupt patch at patches/21-byok-worker_src_security.js.patch:31
+FAILED to apply
+--- step outcomes: apply=failure tests=skipped build=skipped ---

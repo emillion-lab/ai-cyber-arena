@@ -1,21 +1,17 @@
-== apply-patch Wed Dec 23 07:16:05 UTC 2026 ==
---- patches/21-byok-index.html.patch ---
+== apply-patch Wed Dec 23 07:34:21 UTC 2026 ==
+--- patches/22-prompt-js.patch ---
 applied
---- patches/21-byok-js_api.js.patch ---
+--- patches/23-agents-js.patch ---
 applied
---- patches/21-byok-js_app.js.patch ---
+--- patches/27-report-js.patch ---
 applied
---- patches/21-byok-tests_bggpt.test.js.patch ---
+--- patches/28-app-js.patch ---
 applied
---- patches/21-byok-worker_src_config.js.patch ---
+--- patches/30-report-test-js.patch ---
 applied
---- patches/21-byok-worker_src_providers.js.patch ---
+--- patches/31-small-edits.patch ---
 applied
---- patches/21-byok-worker_src_router.js.patch ---
-applied
---- patches/21-byok-worker_src_security.js.patch ---
-applied
-# pass 73
+# pass 77
 # fail 0
 --- wrangler dry-run exit 0 ---
 env.MAX_FREE_AI_ROUNDS_PER_DAY ("150")                                           Environment Variable      

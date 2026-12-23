@@ -118,18 +118,22 @@ export class BattleCore {
       const work = structuredClone(rec.state);
       startRound(work);
       const extra = { redWinDamage: work.redWinDamage };
+      const t0 = Date.now();
       const red = await decide({ role: 'red', agent: rec.config.red, observation: redObservation(work), env: this.env, cfg, signal, fetchImpl: this.fetchImpl, extra, userKeys });
+      const redMs = Date.now() - t0;
       this.account(rec, rec.config.red, red.usage, cfg);
       if (await this.wasStopped()) return this.stoppedResponse(rec);
       applyRed(work, red.proposal);
+      const t1 = Date.now();
       const blue = await decide({ role: 'blue', agent: rec.config.blue, observation: blueObservation(work), env: this.env, cfg, signal, fetchImpl: this.fetchImpl, extra, userKeys });
+      const blueMs = Date.now() - t1;
       this.account(rec, rec.config.blue, blue.usage, cfg);
       if (await this.wasStopped()) return this.stoppedResponse(rec);
       const round = applyBlue(work, blue.proposal);
-      const meta = (d, a) => ({ source: d.source, provider: a.provider, model: a.model, attempts: d.attempts, error: d.error, tokens: d.usage.input + d.usage.output });
+      const meta = (d, a, ms) => ({ source: d.source, provider: a.provider, model: a.model, attempts: d.attempts, error: d.error, tokens: d.usage.input + d.usage.output, ms });
       const last = work.history[work.history.length - 1];
-      last.red.agent = meta(red, rec.config.red);
-      last.blue.agent = meta(blue, rec.config.blue);
+      last.red.agent = meta(red, rec.config.red, redMs);
+      last.blue.agent = meta(blue, rec.config.blue, blueMs);
       // keep the latest control status (a pause may have arrived while we waited on a model)
       const fresh = await this.load();
       rec.state = work;

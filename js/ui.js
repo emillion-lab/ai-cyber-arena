@@ -196,10 +196,10 @@ function renderUsage(snap) {
     return;
   }
   const rows = [];
-  for (const p of ['anthropic', 'openai', 'workers-ai']) {
+  for (const p of ['anthropic', 'openai', 'bggpt', 'workers-ai']) {
     const u = snap.usage ? snap.usage[p] : null;
-    if (!u || (p === 'workers-ai' && !u.requests)) continue;
-    const name = { anthropic: 'Claude', openai: 'GPT', 'workers-ai': 'Workers AI' }[p];
+    if (!u || ((p === 'workers-ai' || p === 'bggpt') && !u.requests)) continue;
+    const name = { anthropic: 'Claude', openai: 'GPT', bggpt: 'BgGPT', 'workers-ai': 'Workers AI' }[p];
     rows.push([`${name} requests`, u.requests]);
     rows.push([`${name} tokens in / out`, `${fmt(u.inputTokens)} / ${fmt(u.outputTokens)}`]);
     const cost = p === 'workers-ai' && u.costUSD === 0

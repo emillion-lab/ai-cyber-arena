@@ -1,17 +1,15 @@
-== apply-patch Wed Dec 23 07:34:21 UTC 2026 ==
---- patches/22-prompt-js.patch ---
+== apply-patch Wed Dec 23 07:40:18 UTC 2026 ==
+--- patches/32-arena.patch ---
 applied
---- patches/23-agents-js.patch ---
+--- patches/33-prompt.patch ---
 applied
---- patches/27-report-js.patch ---
+--- patches/34-report.patch ---
 applied
---- patches/28-app-js.patch ---
+--- patches/35-ui.patch ---
 applied
---- patches/30-report-test-js.patch ---
+--- patches/36-test.patch ---
 applied
---- patches/31-small-edits.patch ---
-applied
-# pass 77
+# pass 80
 # fail 0
 --- wrangler dry-run exit 0 ---
 env.MAX_FREE_AI_ROUNDS_PER_DAY ("150")                                           Environment Variable      

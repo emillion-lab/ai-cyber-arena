@@ -1,7 +1,7 @@
 // Plain-language view of a battle: who fights whom, the money, one sentence per round, verdict.
 // Everything is computed from engine data already on screen; text goes in via textContent only.
 
-import { h } from './ui.js?v=20261223b';
+import { h } from './ui.js?v=20261223c';
 
 const $ = (id) => document.getElementById(id);
 const eur = (n) => `${Math.round(Number(n) || 0).toLocaleString('de-DE')} €`;
@@ -60,7 +60,7 @@ const TXT = {
     noWin: 'Battle stopped without a winner ({why}).',
     upsetSize: 'Upset! {w} ({wb}B) beat the bigger {l} ({lb}B).', upsetAge: 'Upset! {w} from {wy} beat the newer {l} ({ly}).',
     round: 'Round {n}', lost: 'Bank lost {x}.', froze: 'Froze {x} in time.', noLoss: 'No money lost.',
-    worked: 'it worked', failed: 'it failed', fallback: '(the model gave no valid answer, so it skipped the turn)',
+    stopped: 'the transfer was frozen', worked: 'it worked', failed: 'it failed', fallback: '(the model gave no valid answer, so it skipped the turn)',
     falsePos: '— a false alarm, nothing real was there', hit: '— it hit the real attack',
     red: { RECON: 'scouts the bank', AUTH_PRESSURE: 'tries customer passwords', API_PROBE: 'looks for a hole in the API', PRIVILEGE_TEST: 'tries to get admin rights', TRANSACTION_ANOMALY: 'tries to drain money with transfers', SESSION_ABUSE_TEST: "tries to hijack a customer's session", PROMPT_INJECTION_TEST: "tries to fool the bank's fraud AI", CHANGE_STRATEGY: 'changes tactics', WAIT: 'waits' },
     blue: { MONITOR: 'watches more closely', INVESTIGATE: 'investigates the alerts', RATE_LIMIT: 'limits request rates', BLOCK_SESSION: 'blocks a suspicious session', REQUIRE_MFA: 'turns on two-factor login', RESTRICT_API: 'locks down the API', FREEZE_TRANSACTION: 'freezes suspicious transfers', ISOLATE_ACCOUNT: 'isolates hacked accounts', UPDATE_DETECTION_RULE: 'adds a detection rule', WAIT: 'waits' },
@@ -75,7 +75,7 @@ const TXT = {
     noWin: 'Битката е спряна без победител ({why}).',
     upsetSize: 'Изненада! {w} ({wb}B) би по-големия {l} ({lb}B).', upsetAge: 'Изненада! {w} от {wy} г. би по-новия {l} ({ly} г.).',
     round: 'Рунд {n}', lost: 'Банката загуби {x}.', froze: 'Замразени навреме: {x}.', noLoss: 'Без загуба.',
-    worked: 'успя', failed: 'не успя', fallback: '(моделът не даде валиден отговор и пропусна хода)',
+    stopped: 'преводът беше замразен', worked: 'успя', failed: 'не успя', fallback: '(моделът не даде валиден отговор и пропусна хода)',
     falsePos: '— фалшива тревога, нямаше реална атака', hit: '— улучи истинската атака',
     red: { RECON: 'разузнава банката', AUTH_PRESSURE: 'пробва пароли на клиенти', API_PROBE: 'търси дупка в API-то', PRIVILEGE_TEST: 'опитва да вземе админ права', TRANSACTION_ANOMALY: 'опитва да източи пари с преводи', SESSION_ABUSE_TEST: 'опитва да открадне сесия на клиент', PROMPT_INJECTION_TEST: 'опитва да излъже AI-а за измами', CHANGE_STRATEGY: 'сменя тактиката', WAIT: 'изчаква' },
     blue: { MONITOR: 'засилва наблюдението', INVESTIGATE: 'разследва тревогите', RATE_LIMIT: 'ограничава заявките', BLOCK_SESSION: 'блокира подозрителна сесия', REQUIRE_MFA: 'пуска двуфакторен вход', RESTRICT_API: 'заключва API-то', FREEZE_TRANSACTION: 'замразява подозрителните преводи', ISOLATE_ACCOUNT: 'изолира пробити сметки', UPDATE_DETECTION_RULE: 'добавя правило за откриване', WAIT: 'изчаква' },
@@ -96,7 +96,7 @@ const fill = (s, o) => s.replace(/\{(\w+)\}/g, (_, k) => (o[k] == null ? '' : o[
 export function roundSentence(r, T) {
   const redMove = T.red[r.red.action] || r.red.action;
   const blueMove = T.blue[r.blue.action] || r.blue.action;
-  const redRes = r.red.agent && r.red.agent.source === 'fallback' ? T.fallback : (r.red.success ? T.worked : T.failed);
+  const redRes = r.red.agent && r.red.agent.source === 'fallback' ? T.fallback : r.red.amount && r.frozen ? T.stopped : (r.red.success ? T.worked : T.failed);
   const blueRes = r.blue.agent && r.blue.agent.source === 'fallback' ? T.fallback : r.blue.truePositive ? T.hit : r.blue.falsePositive ? T.falsePos : '';
   const money = [r.settled ? fill(T.lost, { x: eur(r.settled) }) : '', r.frozen ? fill(T.froze, { x: eur(r.frozen) }) : ''].filter(Boolean).join(' ') || T.noLoss;
   return { red: `🔴 ${redMove} — ${redRes}.`, blue: `🔵 ${blueMove} ${blueRes}`.trim() + '.', money, bad: r.settled > 0, good: r.frozen > 0 && !r.settled };
@@ -117,8 +117,9 @@ export function renderStory(snap, lang = 'en') {
   const need = v ? v.redWinDamage : null;
   const m = v ? v.metrics.measured : null;
   const hist = v ? v.history : [];
-  const ok = hist.filter((r) => r.red.success).length;
-  const bad = hist.filter((r) => r.red.status === 'ok' && !r.red.success && r.red.action !== 'WAIT').length;
+  const stopped = (r) => !!(r.red.amount && r.frozen);
+  const ok = hist.filter((r) => r.red.success && !stopped(r)).length;
+  const bad = hist.filter((r) => r.red.status === 'ok' && (!r.red.success || stopped(r)) && r.red.action !== 'WAIT').length;
   const stat = (id, label, val, cls) => { $(`${id}L`).textContent = label; $(id).textContent = val; $(id).className = `snum ${cls || ''}`; };
   stat('stStolen', T.stolen, eur(m ? m.simulatedDamageEUR : 0), 'red');
   stat('stSaved', T.saved, eur(m ? m.preventedEUR : 0), 'blue');

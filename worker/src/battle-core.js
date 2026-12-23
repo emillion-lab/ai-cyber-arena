@@ -117,7 +117,7 @@ export class BattleCore {
       if (rec.status === 'ready') rec.status = 'running';
       const work = structuredClone(rec.state);
       startRound(work);
-      const extra = { redWinDamage: work.redWinDamage };
+      const extra = { redWinDamage: work.redWinDamage, obsVersion: work.obsVersion };
       const t0 = Date.now();
       const red = await decide({ role: 'red', agent: rec.config.red, observation: redObservation(work), env: this.env, cfg, signal, fetchImpl: this.fetchImpl, extra, userKeys });
       const redMs = Date.now() - t0;

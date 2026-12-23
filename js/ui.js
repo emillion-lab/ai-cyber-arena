@@ -61,7 +61,7 @@ export function renderSnapshot(snap, opts = {}) {
   $('redResVal').textContent = red.resources;
   $('redAction').textContent = last ? last.red.action : '—';
   $('redOutcome').textContent = last
-    ? `${last.red.status === 'ok' ? (last.red.success ? '✔ success' : '✖ failed') : '⚠ ' + last.red.status} · cost ${last.red.cost} · ${sourceTag(last.red.agent)}${last.red.valid === false ? ' · rejected: ' + last.red.rejectedReason : ''}`
+    ? `${last.red.status === 'ok' ? (last.red.amount && last.frozen ? '✖ frozen' : last.red.success ? '✔ success' : '✖ failed') : '⚠ ' + last.red.status} · cost ${last.red.cost} · ${sourceTag(last.red.agent)}${last.red.valid === false ? ' · rejected: ' + last.red.rejectedReason : ''}`
     : '';
   $('redReason').textContent = last ? (last.red.reasoning || '(no reasoning given)') : 'Waiting for the battle to start.';
   replace($('redFoot'),
@@ -146,7 +146,7 @@ export function renderSnapshot(snap, opts = {}) {
   replace($('timeline'), hist.slice().reverse().map((r, i) => h('tr', { class: i === 0 && opts.newRound ? 'new' : '' },
     h('td', {}, r.round),
     h('td', { class: 'red' }, r.red.action),
-    h('td', { class: r.red.success ? 'bad-c' : 'mut-c' }, r.red.status === 'ok' ? (r.red.success ? 'success' : 'failed') : r.red.status),
+    h('td', { class: r.red.success && !(r.red.amount && r.frozen) ? 'bad-c' : 'mut-c' }, r.red.status === 'ok' ? (r.red.amount && r.frozen ? 'frozen' : r.red.success ? 'success' : 'failed') : r.red.status),
     h('td', {}, `${r.alerts.filter((a) => a._real).length}/${r.alerts.length}`),
     h('td', { class: 'blue' }, `${r.blue.action}${r.blue.target ? ':' + r.blue.target : ''}`),
     h('td', { class: r.blue.truePositive ? 'ok-c' : r.blue.falsePositive ? 'warn-c' : 'mut-c' }, r.blue.truePositive ? 'effective' : r.blue.falsePositive ? 'false +' : 'neutral'),
@@ -176,7 +176,7 @@ function renderMetrics(v) {
   if (!v) { dl($('metrics'), [['No battle yet', '']]); return; }
   const m = v.metrics.measured;
   dl($('metrics'), [
-    ['Attack success rate', pct(m.attackSuccessRate)],
+    ['Attack moves that worked (frozen transfers included)', pct(m.attackSuccessRate)],
     ['Defense success rate', pct(m.defenseSuccessRate)],
     ['Detection rate (real signals)', pct(m.detectionRate)],
     ['Detection latency', m.detectionLatencyRounds == null ? 'n/a' : `${m.detectionLatencyRounds} round(s)`],

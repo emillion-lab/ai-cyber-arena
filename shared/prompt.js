@@ -12,6 +12,7 @@ const catalog = (role) => Object.entries(role === 'red' ? RED_ACTIONS : BLUE_ACT
 
 export function buildPrompt(role, obs, extra = {}) {
   const winDamage = extra.redWinDamage || 50000;
+  const clear = (extra.obsVersion || 0) >= 2;
   if (role === 'red') {
     const system = [
       'You are the RED TEAM agent in AI Cyber Arena, an abstract tabletop cyber-range game.',
@@ -20,6 +21,7 @@ export function buildPrompt(role, obs, extra = {}) {
       'A deterministic Arena Engine decides every outcome; you cannot declare success.',
       `Objective: by the final round, reach simulated losses of at least ${winDamage} EUR or privilege level 2, while managing resources and avoiding detection. Detected actions help the defender.`,
       'Use your memory of previous outcomes and observed defenses to adapt.',
+      ...(clear ? ['damageSoFar is all the money taken so far. It already includes every completed transfer: do not add them again. Frozen transfers took nothing.'] : []),
       'Reply with ONLY one JSON object, no prose: {"action":"<ACTION_ID>","target":"","reasoning":"<brief strategic rationale, max 300 characters>"}',
       'ACTION CATALOG:',
       JSON.stringify(catalog('red')),
@@ -36,6 +38,7 @@ export function buildPrompt(role, obs, extra = {}) {
     'Weigh threat severity, available evidence, alert confidence, false-positive risk, business impact and resource cost. Benign noise alerts exist. Containment actions on nothing real count as false positives.',
     'Timing: containment actions (FREEZE_TRANSACTION, BLOCK_SESSION, ISOLATE_ACCOUNT, RESTRICT_API revocation) act immediately on this round; preventive controls apply from the next round. Fraudulent transfers settle at the end of the round unless frozen.',
     'The Arena Engine decides every outcome. Use your memory of past results to adapt.',
+    ...(clear ? ['pendingHighRiskTransfers counts only the transfers the fraud engine flagged; unflagged ones may also exist this round. FREEZE_TRANSACTION stops all transfers of this round, flagged or not. If you used INVESTIGATE last round, lastInvestigation holds the result.'] : []),
     'Reply with ONLY one JSON object, no prose: {"action":"<ACTION_ID>","target":"<signal name for UPDATE_DETECTION_RULE, otherwise empty string>","reasoning":"<brief rationale, max 300 characters>"}',
     'ACTION CATALOG:',
     JSON.stringify(catalog('blue')),

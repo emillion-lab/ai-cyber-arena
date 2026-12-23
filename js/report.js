@@ -8,7 +8,7 @@ import {
   RED_ACTIONS, BLUE_ACTIONS, SIGNALS,
 } from '../shared/arena.js';
 import { buildPrompt } from '../shared/prompt.js';
-import { agentName, agentMeta } from './story.js?v=20261223b';
+import { agentName, agentMeta } from './story.js?v=20261223c';
 
 export const HISTORY_LIMIT = 20;
 const agentKey = (a) => `${a.provider}:${a.model}`;
@@ -39,11 +39,12 @@ export function selectBattles(list, current) {
 export function reconstructTurns(snap) {
   const v = snap.view;
   const state = createBattle({ seed: v.seed, rounds: v.maxRounds });
+  state.obsVersion = v.obsVersion || 1;
   const turns = [];
   for (const r of v.history) {
     if (state.finished) break;
     startRound(state);
-    const extra = { redWinDamage: state.redWinDamage };
+    const extra = { redWinDamage: state.redWinDamage, obsVersion: state.obsVersion };
     const redObs = structuredClone(redObservation(state));
     applyRed(state, { action: r.red.proposed ?? r.red.action });
     const blueObs = structuredClone(blueObservation(state));
@@ -57,7 +58,7 @@ export function reconstructTurns(snap) {
   return {
     verified,
     turns: verified ? turns : [],
-    system: { red: buildPrompt('red', {}, { redWinDamage: v.redWinDamage }).system, blue: buildPrompt('blue', {}, {}).system },
+    system: { red: buildPrompt('red', {}, { redWinDamage: v.redWinDamage, obsVersion: state.obsVersion }).system, blue: buildPrompt('blue', {}, { obsVersion: state.obsVersion }).system },
   };
 }
 
@@ -115,6 +116,7 @@ const TXT = {
     title: 'Отчет за битките', made: 'Създаден', battles: 'Битки', attacker: 'Нападател', defender: 'Защитник', winner: 'Победител', none: 'без победител',
     stolen: 'Откраднато', saved: 'Спасено', need: 'Праг', seed: 'Сценарий', rounds: 'Рундове', date: 'Кога', summary: 'Обобщение', perModel: 'По модели',
     asAtt: 'Като нападател (победи/битки)', asDef: 'Като защитник (победи/битки)', valid: 'Ходове без валиден отговор', repeat: 'Най-чест ход', speed: 'Средно време за ход', tokens: 'Токени',
+    frozen: '✖ замразен', oldDesc: 'Тази битка е играна със старото (подвеждащо) описание към моделите.', mixed: 'Има битки със старо и ново описание към моделите: не ги сравнявай директно.',
     oneWay: 'Изиграна е само едната посока. За честно сравнение пусни и битка с разменени роли на същия сценарий.',
     small: 'Малък брой битки: това са наблюдения, не статистическо доказателство.',
     findings: 'Изводи за подобрение (автоматични, по правила)', noFindings: 'Няма засечени слабости по тези правила.',
@@ -142,6 +144,7 @@ const TXT = {
     title: 'Battle report', made: 'Created', battles: 'Battles', attacker: 'Attacker', defender: 'Defender', winner: 'Winner', none: 'no winner',
     stolen: 'Stolen', saved: 'Saved', need: 'Threshold', seed: 'Scenario', rounds: 'Rounds', date: 'When', summary: 'Summary', perModel: 'By model',
     asAtt: 'As attacker (wins/battles)', asDef: 'As defender (wins/battles)', valid: 'Turns without a valid answer', repeat: 'Most used move', speed: 'Average time per turn', tokens: 'Tokens',
+    frozen: '✖ frozen', oldDesc: 'This battle was played with the old (misleading) description given to the models.', mixed: 'Battles with old and new model descriptions are mixed: do not compare them directly.',
     oneWay: 'Only one direction was played. For a fair comparison also play the same scenario with roles swapped.',
     small: 'Few battles: these are observations, not statistical proof.',
     findings: 'Improvement findings (automatic, rule-based)', noFindings: 'No weaknesses found by these rules.',
@@ -199,7 +202,7 @@ export function buildData(battles) {
       return {
         battle: i + 1, playedAt: new Date(b.playedAt).toISOString(), seed: v.seed, rounds: v.maxRounds, status: b.status,
         winner: v.winner, endReason: v.endReason, redWinDamage: v.redWinDamage, metrics: v.metrics.measured, fingerprint: v.fingerprint,
-        red: b.config.red, blue: b.config.blue, observationsVerified: rec.verified, system: rec.system, turns,
+        red: b.config.red, blue: b.config.blue, observationsVerified: rec.verified, descriptionVersion: v.obsVersion || 1, system: rec.system, turns,
       };
     }),
   };
@@ -239,7 +242,7 @@ export function renderReport(battles, lang = 'bg', now = new Date()) {
   const directions = new Set(battles.map((b) => `${agentKey(b.config.red)}>${agentKey(b.config.blue)}`));
   const same = agentKey(battles[0].config.red) === agentKey(battles[0].config.blue);
 
-  const summary = `<h2>${T.summary}</h2><p class="mut">${directions.size < 2 && !same ? `⚠ ${T.oneWay} ` : ''}${battles.length < 6 ? T.small : ''}</p>${battles.map((b, i) => {
+  const summary = `<h2>${T.summary}</h2><p class="mut">${directions.size < 2 && !same ? `⚠ ${T.oneWay} ` : ''}${battles.length < 6 ? T.small : ''}${new Set(battles.map((b) => b.view.obsVersion || 1)).size > 1 ? ` ⚠ ${T.mixed}` : ''}</p>${battles.map((b, i) => {
     const m = b.view.metrics.measured;
     return `<div class="card"><b>#${i + 1}</b> <span class="mut">${esc(new Date(b.playedAt).toISOString().slice(0, 16).replace('T', ' '))} UTC · ${esc(b.view.seed)} · ${b.view.history.length}/${b.view.maxRounds}</span><br><span class="red">${name(b.config.red)}</span> → <span class="blue">${name(b.config.blue)}</span><br>${T.winner}: <b class="${b.view.winner || 'mut'}">${who(b, b.view.winner)}</b> (${esc(b.view.endReason || b.status)}) · ${T.stolen} ${eur(m.simulatedDamageEUR)} · ${T.saved} ${eur(m.preventedEUR)}</div>`;
   }).join('')}`;
@@ -265,14 +268,14 @@ export function renderReport(battles, lang = 'bg', now = new Date()) {
         const m = h[role];
         const t = d.turns[n * 2 + (role === 'red' ? 0 : 1)];
         const a = m.agent || {};
-        const res = role === 'red' ? (m.status === 'ok' ? (m.success ? '✔' : '✖') : m.status) : (m.truePositive ? '✔' : m.falsePositive ? '✖ FP' : '·');
+        const res = role === 'red' ? (m.status === 'ok' ? (m.amount && h.frozen ? T.frozen : m.success ? '✔' : '✖') : m.status) : (m.truePositive ? '✔' : m.falsePositive ? '✖ FP' : '·');
         const meta = a.source && a.source !== 'demo' ? ` · ${esc(a.source)} · ×${a.attempts} · ${a.tokens} tok${a.ms != null ? ` · ${(a.ms / 1000).toFixed(1)} s` : ''}` : '';
         return `<p><b class="${role}">${role === 'red' ? T.attacker : T.defender}: ${esc(m.action)}${m.target ? ` · ${esc(m.target)}` : ''} ${esc(res)}</b><br>${esc(m.detail)}<br><span class="mut">${T.why}: ${esc(m.reasoning || '—')}<br>cost ${m.cost}${meta}${a.error ? ` · ${esc(a.error)}` : ''}</span>${t.labels.map((l) => `<br>⚑ ${esc(T.codes[l.code][0])} (${T[l.kind]})`).join('')}</p>${t.input ? `<details><summary>${T.saw}</summary><pre>${esc(t.input.user)}</pre></details>` : ''}`;
       };
       const alerts = h.alerts.length ? `<table>${h.alerts.map((a) => `<tr><td>${esc(a.signal)}</td><td>${esc(a.severity)} ${a.confidence}</td><td>${a._real ? T.real : T.noise}</td><td class="mut">${esc(a.evidence || '')}</td></tr>`).join('')}</table>` : '<span class="mut">—</span>';
       return `<div class="card"><b>${T.round} ${h.round}</b> · ${T.stolen} ${eur(h.settled)} · ${T.saved} ${eur(h.frozen)} · ${esc(h.threat.level)}${side('red')}<p><b>${T.alerts}</b></p>${alerts}${side('blue')}</div>`;
     }).join('');
-    return `<h2>#${i + 1}: <span class="red">${name(b.config.red)}</span> → <span class="blue">${name(b.config.blue)}</span></h2>${chart(v, T)}<p class="mut">${d.observationsVerified ? T.verified : T.unverified}</p><details${battles.length === 1 ? ' open' : ''}><summary>${T.rounds}: ${v.history.length}</summary>${rounds}</details>`;
+    return `<h2>#${i + 1}: <span class="red">${name(b.config.red)}</span> → <span class="blue">${name(b.config.blue)}</span></h2>${chart(v, T)}<p class="mut">${d.observationsVerified ? T.verified : T.unverified}${d.descriptionVersion < 2 ? ` ${T.oldDesc}` : ''}</p><details${battles.length === 1 ? ' open' : ''}><summary>${T.rounds}: ${v.history.length}</summary>${rounds}</details>`;
   }).join('');
 
   return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AI Cyber Arena — ${T.title}</title><style>${CSS}</style></head><body><h1>AI Cyber Arena — ${T.title}</h1><p class="mut">${T.made} ${esc(now.toISOString().slice(0, 16).replace('T', ' '))} UTC · ${T.battles}: ${battles.length}</p><p class="card">${esc(T.ai)}</p><button id="jsonl" type="button">${T.jsonl}</button>${summary}${perModel}${detail}<p class="mut">${esc(T.limits)}</p><script type="application/json" id="arena-data">${scriptJSON(data)}</script><script>${JSONL}</script></body></html>`;

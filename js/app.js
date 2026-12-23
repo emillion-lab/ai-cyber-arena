@@ -1,9 +1,9 @@
 // AI Cyber Arena — browser controller.
 import { replay, actionLog, historyToCSV, fingerprint, ENGINE_VERSION, ROUND_OPTIONS } from '../shared/arena.js';
-import { LocalRunner, RemoteRunner, ArenaAPI, label, explain } from './api.js?v=20261217e';
-import { renderSnapshot, renderEmpty, setNotice, renderChampionship } from './ui.js?v=20261223b';
-import { renderStory, agentName, agentMeta } from './story.js?v=20261223b';
-import { addToHistory, selectBattles, renderReport } from './report.js?v=20261223b';
+import { LocalRunner, RemoteRunner, ArenaAPI, label, explain } from './api.js?v=20261223c';
+import { renderSnapshot, renderEmpty, setNotice, renderChampionship } from './ui.js?v=20261223c';
+import { renderStory, agentName, agentMeta } from './story.js?v=20261223c';
+import { addToHistory, selectBattles, renderReport } from './report.js?v=20261223c';
 
 const $ = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

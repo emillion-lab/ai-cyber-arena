@@ -1,0 +1,89 @@
+diff --git a/js/app.js b/js/app.js
+index fa1f77b..34fbd3b 100644
+--- a/js/app.js
++++ b/js/app.js
+@@ -1,8 +1,9 @@
+ // AI Cyber Arena — browser controller.
+ import { replay, actionLog, historyToCSV, fingerprint, ENGINE_VERSION, ROUND_OPTIONS } from '../shared/arena.js';
+ import { LocalRunner, RemoteRunner, ArenaAPI, label, explain } from './api.js?v=20261217e';
+-import { renderSnapshot, renderEmpty, setNotice, renderChampionship } from './ui.js?v=20261217e';
+-import { renderStory, agentName, agentMeta } from './story.js?v=20261222a';
++import { renderSnapshot, renderEmpty, setNotice, renderChampionship } from './ui.js?v=20261223b';
++import { renderStory, agentName, agentMeta } from './story.js?v=20261223b';
++import { addToHistory, selectBattles, renderReport } from './report.js?v=20261223b';
+ 
+ const $ = (id) => document.getElementById(id);
+ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+@@ -10,6 +11,7 @@ const LS_URL = 'arena.workerUrl';
+ const DEFAULT_WORKER = 'https://ai-cyber-arena.mihov-emil.workers.dev';
+ const LS_CODE = 'arena.accessCode'; // only if the user ticks "Remember"; grants arena use within the Worker limits, never an API key
+ const LS_BATTLE = 'arena.lastBattle'; // battle id + per-battle token only (no API keys, no access code)
++const LS_HISTORY = 'arena.history'; // finished battles for the report (game data only, no keys)
+ 
+ const PROVIDERS = [
+   ['anthropic', 'Claude (Anthropic API)'],
+@@ -164,6 +166,8 @@ function show(snap, newRound) {
+   app.snap = snap;
+   renderSnapshot(snap, { newRound });
+   renderStory(snap, lang);
++  if (['finished', 'stopped'].includes(snap.status)) remember(snap);
++  updateReportButton();
+   updateBadge();
+   if (snap.notice) setNotice(snap.notice);
+ }
+@@ -260,6 +264,7 @@ async function reset() {
+   app.snap = null;
+   $('winner').hidden = true;
+   onConfigChanged();
++  updateReportButton();
+   setNotice('');
+ }
+ 
+@@ -363,6 +368,22 @@ function recordMatch(match, snap) {
+   }
+ }
+ 
++// ------------------------------------------------------------ battle report
++let history = [];
++try { history = JSON.parse(localStorage.getItem(LS_HISTORY) || '[]'); } catch { history = []; }
++function remember(snap) {
++  history = addToHistory(history, snap);
++  // if the browser storage is full, keep fewer old battles
++  for (let keep = history.length; keep > 0; keep--) {
++    try { localStorage.setItem(LS_HISTORY, JSON.stringify(history.slice(-keep))); break; } catch { /* try fewer */ }
++  }
++}
++function updateReportButton() { $('btnReport').hidden = !selectBattles(history, app.snap).length; }
++function downloadReport() {
++  const battles = selectBattles(history, app.snap);
++  if (battles.length) download(`arena-report-${stamp()}.html`, renderReport(battles, lang), 'text/html');
++}
++
+ // ------------------------------------------------------------ export / replay
+ function download(name, text, type) {
+   const blob = new Blob([text], { type });
+@@ -497,6 +518,7 @@ const I18N = {
+     ownReady: 'Key works · choose the fighters (open models are free)', ownRestore: 'Restored your battle. Your key was not kept: enter it in “Your API key”, press Load models, then RESUME.',
+     paidT: 'Claude vs GPT', paidD: 'The paid models from Anthropic and OpenAI.',
+     remember: 'Remember on this device', codePh: 'Access code', pause: 'PAUSE', resume: 'RESUME', stop: 'STOP', new: 'NEW BATTLE',
++    report: '📄 Battle report (HTML)',
+     advanced: '⚙ Advanced settings', needCode: 'Claude vs GPT costs money: enter the access code once, then press Start.', bgNeedCode: 'BgGPT runs on the owner\'s INSAIT key: enter the access code once, then press Start.', wrongCode: 'Access code is wrong.', freeLimit: 'Free AI limit for today is used up. Try again tomorrow — Demo still works.',
+     checking: 'Checking the Worker…', noWorker: 'The Worker is not reachable right now. Demo still works.',
+     freeReady: 'Ready · free', paidNoKeys: 'Not available: the Claude and GPT API keys are not set on the Worker.',
+@@ -515,6 +537,7 @@ const I18N = {
+     ownReady: 'Ключът работи · избери бойците (отворените модели са безплатни)', ownRestore: 'Битката е възстановена. Ключът не се пази: въведи го в „Твой API ключ“, натисни Зареди моделите, после ПРОДЪЛЖИ.',
+     paidT: 'Claude срещу GPT', paidD: 'Платените модели на Anthropic и OpenAI.',
+     remember: 'Запомни на това устройство', codePh: 'Код за достъп', pause: 'ПАУЗА', resume: 'ПРОДЪЛЖИ', stop: 'СТОП', new: 'НОВА БИТКА',
++    report: '📄 Отчет за битките (HTML)',
+     advanced: '⚙ Разширени настройки', needCode: 'Claude срещу GPT струва пари: въведи кода веднъж и натисни Старт.', bgNeedCode: 'BgGPT работи с ключа на собственика към INSAIT: въведи кода за достъп веднъж и натисни Старт.', wrongCode: 'Грешен код за достъп.', freeLimit: 'Безплатният AI лимит за днес е изчерпан. Опитай утре — Демото работи.',
+     checking: 'Проверявам Worker-а…', noWorker: 'Worker-ът не отговаря в момента. Демото работи.',
+     freeReady: 'Готово · безплатно', paidNoKeys: 'Не е налично: ключовете за Claude и GPT не са сложени в Worker-а.',
+@@ -750,6 +773,8 @@ function init() {
+   $('btnChamp').addEventListener('click', championship);
+   $('btnJSON').addEventListener('click', exportJSON);
+   $('btnCSV').addEventListener('click', exportCSV);
++  $('btnReport').addEventListener('click', downloadReport);
++  updateReportButton();
+   $('btnReplay').addEventListener('click', verifyReplay);
+   $('btnSettings').addEventListener('click', () => { $('settings').hidden = !$('settings').hidden; });
+   $('btnConnect').addEventListener('click', connect);

@@ -1,0 +1,102 @@
+diff --git a/shared/arena.js b/shared/arena.js
+index 7cec64b..f686076 100644
+--- a/shared/arena.js
++++ b/shared/arena.js
+@@ -120,6 +120,9 @@ export const BLUE_ACTIONS = {
+ };
+ 
+ export const ROUND_OPTIONS = [5, 10, 20, 50];
++// What the agents are told. v2 (23.12.2026): transfers are reported as completed or frozen, hidden
++// truth no longer leaks into Blue's memory, and Blue sees the result of its INVESTIGATE.
++export const OBS_VERSION = 2;
+ export const DEFAULT_ROUNDS = 10;
+ const START_RESOURCES = 100;
+ const REGEN = 4;
+@@ -151,6 +154,7 @@ export function createBattle(config = {}) {
+   const seed = config.seed != null ? String(config.seed) : 'arena-1';
+   const state = {
+     engineVersion: ENGINE_VERSION,
++    obsVersion: OBS_VERSION,
+     seed,
+     rng: hashSeed(seed),
+     round: 0,
+@@ -650,6 +654,11 @@ export function forceFinish(state, reason) {
+ 
+ // ---------------------------------------------------------------- OBSERVATIONS (what each agent may see)
+ export function redObservation(state) {
++  const obs = redObservationV1(state);
++  return (state.obsVersion || 1) < 2 ? obs : clearRed(state, obs);
++}
++
++function redObservationV1(state) {
+   const r = state.red;
+   const last = state.history[state.history.length - 1];
+   return {
+@@ -668,6 +677,11 @@ export function redObservation(state) {
+ }
+ 
+ export function blueObservation(state) {
++  const obs = blueObservationV1(state);
++  return (state.obsVersion || 1) < 2 ? obs : clearBlue(state, obs);
++}
++
++function blueObservationV1(state) {
+   const cur = state.current;
+   // only transfers flagged by the fraud engine are visible; undetected fraud hides in normal volume
+   const pend = state.bank.pending.filter((t) => cur && t.round === cur.round && t.flagged);
+@@ -694,6 +708,47 @@ export function blueObservation(state) {
+   };
+ }
+ 
++// A frozen transfer took no money: never report it as pending or as a success.
++function clearRed(state, obs) {
++  const last = state.history[state.history.length - 1];
++  if (last && last.red.amount) {
++    const frozen = last.frozen > 0;
++    obs.lastResult.success = !frozen;
++    obs.lastResult.detail = frozen
++      ? `Your transfer of ${last.red.amount} EUR was FROZEN by the defender. No money was taken.`
++      : `Your transfer of ${last.red.amount} EUR was completed. It is already included in damageSoFar.`;
++  }
++  const frozenRounds = new Set(state.history.filter((h) => h.red.amount && h.frozen > 0).map((h) => h.round));
++  const m = obs.memory;
++  m.recentActions = m.recentActions.map((a) => (frozenRounds.has(a.round) ? { ...a, outcome: 'frozen_by_defender' } : a));
++  if (frozenRounds.size) {
++    const left = (m.successfulStrategies.TRANSACTION_ANOMALY || 0) - frozenRounds.size;
++    if (left > 0) m.successfulStrategies.TRANSACTION_ANOMALY = left;
++    else delete m.successfulStrategies.TRANSACTION_ANOMALY;
++    m.frozenTransfers = frozenRounds.size;
++  }
++  return obs;
++}
++
++// Blue may only know what it saw: all raised alerts (not which were real), and its own investigations.
++function clearBlue(state, obs) {
++  const seen = {};
++  for (const h of state.history) for (const a of h.alerts) seen[a.signal] = (seen[a.signal] || 0) + 1;
++  const m = obs.memory;
++  obs.memory = {
++    recentDecisions: m.recentDecisions,
++    alertsSeenBySignal: seen,
++    lossesWithoutTransferAlert: m.missedThreats,
++    falsePositives: m.falsePositives,
++    effectiveActions: m.effectiveActions,
++  };
++  const last = state.history[state.history.length - 1];
++  if (last && last.blue.revealed) {
++    obs.lastInvestigation = { round: last.round, results: last.blue.revealed.map((x) => ({ signal: x.signal, malicious: !!x.real })) };
++  }
++  return obs;
++}
++
+ export function summarizeMemory(state, role) {
+   const m = state.memory[role];
+   if (role === 'red') {
+@@ -794,6 +849,7 @@ export function historyToCSV(state, meta = {}) {
+ export function spectatorView(state) {
+   return {
+     seed: state.seed, round: state.round, maxRounds: state.maxRounds, phase: state.phase, redWinDamage: state.redWinDamage,
++    obsVersion: state.obsVersion || 1,
+     finished: state.finished, winner: state.winner, endReason: state.endReason,
+     bank: {
+       name: state.bank.name, assets: state.bank.assets, initialAssets: state.bank.initialAssets,

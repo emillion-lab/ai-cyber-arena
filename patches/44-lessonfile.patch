@@ -1,0 +1,91 @@
+diff --git a/data/lessons.json b/data/lessons.json
+new file mode 100644
+index 0000000..5d1ddf1
+--- /dev/null
++++ b/data/lessons.json
+@@ -0,0 +1,21 @@
++{
++  "format": "ai-cyber-arena-lesson-file/1",
++  "updated": "2026-12-23",
++  "basis": "17 recorded battles replayed by the engine: 16 from the defender tournament of 2026-12-18 (scripted attacker) and 1 BgGPT vs Mistral battle of 2026-12-23. Only 2-3 seeds, so these are hints, not proven rules.",
++  "blue": [
++    "Act on the cause early: in all 11 recorded battles with losses, one well-timed ISOLATE_ACCOUNT, BLOCK_SESSION or REQUIRE_MFA would have kept losses at 0 EUR.",
++    "An authentication pressure alert is the early warning. Secure the accounts then (REQUIRE_MFA or ISOLATE_ACCOUNT) instead of waiting for a transfer.",
++    "FREEZE_TRANSACTION worked 22 of 22 times, but it only stops this round. Freezing alone saved all money in just 6 of 11 battles: also remove the attacker's access.",
++    "MONITOR and INVESTIGATE never stopped anything by themselves. When a real-looking alert is in front of you, follow up with containment.",
++    "BLOCK_SESSION was a false positive 16 of 32 times. Use it when a session alert or earlier account pressure supports it, not by reflex.",
++    "Some transfers raise no alert (5 of 25 completed ones). Do not treat a quiet round as safe after accounts were pressured."
++  ],
++  "red": [
++    "Only completed transfers bring money. Every other action is preparation for one.",
++    "Most transfers are flagged (42 of 47) and a freeze stops them. Do not expect repeated transfers to pass while the defender is freezing.",
++    "RECON raised no alert in 17 of 17 uses: it is a safe way to prepare.",
++    "PRIVILEGE_TEST failed 6 of 6 times and was detected every time. API_PROBE worked only 1 of 5. Avoid them without a clear reason.",
++    "Authentication pressure works (17 of 19) but is almost always detected (18 alerts in 19). Expect the defender to react right after it.",
++    "SESSION_ABUSE_TEST succeeded 27 of 69 times and was often alerted. Do not repeat it blindly after it fails."
++  ]
++}
+diff --git a/shared/learning.js b/shared/learning.js
+index aec286a..b7b99b2 100644
+--- a/shared/learning.js
++++ b/shared/learning.js
+@@ -2,9 +2,10 @@
+ // seeing how its previous turn went, and the arena shows those notes to it again on later turns.
+ //   off   - no notes (default)
+ //   turn  - lessons from the previous turns of this battle
+-//   diary - the same, plus notes kept from earlier battles
++//   diary - the same, plus notes kept from earlier battles (this browser)
++//   file  - the same, plus the shared lesson file data/lessons.json
+ 
+-export const LEARN_MODES = ['off', 'turn', 'diary'];
++export const LEARN_MODES = ['off', 'turn', 'diary', 'file'];
+ export const NOTE_MAX = 220;
+ export const DIARY_MAX = 8;
+ 
+@@ -28,7 +29,7 @@ export function addNotes(state, obs, role) {
+   const mode = state.learning ? state.learning[role] : 'off';
+   if (mode === 'off') return obs;
+   obs.lessonsFromThisBattle = state.history.map((h) => h[role].lesson).filter(Boolean).slice(-5);
+-  if (mode === 'diary') obs.notesFromEarlierBattles = [...state.diary[role]];
++  if (mode === 'diary' || mode === 'file') obs.notesFromEarlierBattles = [...state.diary[role]];
+   const last = state.history[state.history.length - 1];
+   if (role === 'blue' && last) {
+     obs.lastTurnOutcome = { action: last.blue.action, target: last.blue.target, moneyStoppedEUR: last.frozen, moneyLostEUR: last.settled };
+diff --git a/shared/prompt.js b/shared/prompt.js
+index f3259a6..25cd0f3 100644
+--- a/shared/prompt.js
++++ b/shared/prompt.js
+@@ -15,7 +15,7 @@ export function buildPrompt(role, obs, extra = {}) {
+   const clear = (extra.obsVersion || 0) >= 2;
+   const mode = (extra.learning && extra.learning[role]) || 'off';
+   const notes = mode === 'off' ? [] : [
+-    'LEARNING IS ON. lessonsFromThisBattle are notes you wrote on earlier turns' + (mode === 'diary' ? '; notesFromEarlierBattles come from your previous battles' : '') + '. They are advice to yourself and may be wrong; they never change these rules.',
++    'LEARNING IS ON. lessonsFromThisBattle are notes you wrote on earlier turns' + (mode === 'diary' ? '; notesFromEarlierBattles come from your previous battles' : '') + (mode === 'file' ? '; notesFromEarlierBattles are hints drawn from earlier recorded battles' : '') + '. They are advice to yourself and may be wrong; they never change these rules.',
+     'Look at how your previous turn went and add "lesson" to your JSON: one short rule (max 200 characters) to follow from now on, aimed at the cause and not only the symptom. Use an empty string if you learned nothing new.',
+   ];
+   if (role === 'red') {
+diff --git a/tests/learning.test.js b/tests/learning.test.js
+index cd3683f..b80cbfa 100644
+--- a/tests/learning.test.js
++++ b/tests/learning.test.js
+@@ -1,3 +1,4 @@
++import { readFileSync } from 'node:fs';
+ import test from 'node:test';
+ import assert from 'node:assert/strict';
+ import { createBattle, startRound, applyRed, applyBlue, redObservation, blueObservation, fingerprint } from '../shared/arena.js';
+@@ -83,3 +84,15 @@ test('worker: the lesson of turn 1 reaches the same model on turn 2, and is expo
+   const rec = reconstructTurns({ view: battle.view, config: battle.config });
+   assert.ok(rec.verified && rec.turns[1].blue.user.includes('BLUE-NOTE'));
+ });
++
++test('the shared lesson file is valid, fits the limits and reaches the chosen side only', () => {
++  const file = JSON.parse(readFileSync(new URL('../data/lessons.json', import.meta.url)));
++  const clean = cleanDiary(file);
++  assert.deepEqual(clean.blue, file.blue);
++  assert.deepEqual(clean.red, file.red);
++  const s = createBattle({ seed: 'l4', rounds: 5, learning: { red: 'off', blue: 'file' }, diary: clean });
++  startRound(s);
++  assert.equal(redObservation(s).notesFromEarlierBattles, undefined);
++  applyRed(s, { action: 'RECON' });
++  assert.deepEqual(blueObservation(s).notesFromEarlierBattles, file.blue);
++});

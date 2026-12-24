@@ -1,0 +1,389 @@
+diff --git a/js/app.js b/js/app.js
+index dc4b2ef..fae82c3 100644
+--- a/js/app.js
++++ b/js/app.js
+@@ -1,10 +1,10 @@
+ // AI Cyber Arena — browser controller.
+-import { replay, actionLog, historyToCSV, fingerprint, ENGINE_VERSION, ROUND_OPTIONS } from '../shared/arena.js';
++import { battleSetup, replay, actionLog, historyToCSV, fingerprint, ENGINE_VERSION, ROUND_OPTIONS } from '../shared/arena.js';
+ import { cleanLearning, cleanDiary, diaryEntries, collectLessons } from '../shared/learning.js';
+-import { LocalRunner, RemoteRunner, ArenaAPI, label, explain } from './api.js?v=20261224a';
+-import { renderSnapshot, renderEmpty, setNotice, renderChampionship } from './ui.js?v=20261224a';
+-import { renderStory, agentName, agentMeta, attackWords } from './story.js?v=20261224a';
+-import { addToHistory, selectBattles, renderReport, lessons } from './report.js?v=20261224a';
++import { LocalRunner, RemoteRunner, ArenaAPI, label, explain } from './api.js?v=20261224b';
++import { renderSnapshot, renderEmpty, setNotice, renderChampionship } from './ui.js?v=20261224b';
++import { renderStory, agentName, agentMeta, attackWords } from './story.js?v=20261224b';
++import { addToHistory, selectBattles, renderReport, lessons } from './report.js?v=20261224b';
+ 
+ const $ = (id) => document.getElementById(id);
+ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+@@ -12,7 +12,7 @@ const LS_URL = 'arena.workerUrl';
+ const DEFAULT_WORKER = 'https://ai-cyber-arena.mihov-emil.workers.dev';
+ const LS_CODE = 'arena.accessCode'; // only if the user ticks "Remember"; grants arena use within the Worker limits, never an API key
+ const LS_BATTLE = 'arena.lastBattle'; // battle id + per-battle token only (no API keys, no access code)
+-const LS_HISTORY = 'arena.history'; // finished battles for the report (game data only, no keys)
++const LS_HISTORY = 'arena.history.v4'; // finished battles for the report (game data only, no keys)
+ 
+ const PROVIDERS = [
+   ['anthropic', 'Claude (Anthropic API)'],
+@@ -55,14 +55,14 @@ function readConfig() {
+     seed: ($('seed').value || 'seed').replace(/[^A-Za-z0-9_.:\-]/g, '').slice(0, 64) || 'seed',
+     red: agentFromForm('red'),
+     blue: agentFromForm('blue'),
+-    power: Number($('power').value),
++    power: Number($('power').value), scenario: $('scenario').value, harmEUR: Number($('harmEUR').value),
+     learning: { red: $('learnRed').value, blue: $('learnBlue').value },
+   };
+ }
+ 
+ // ------------------------------------------------------------ learning: mode and diary (this browser only)
+ const LS_LEARN = 'arena.learning';
+-const LS_DIARY = 'arena.diary';
++const LS_DIARY = 'arena.diary.v4';
+ const diaryKey = (role, a) => `${role}|${a.provider}:${a.model}`;
+ function readDiary() {
+   try { return JSON.parse(localStorage.getItem(LS_DIARY) || '{}') || {}; } catch { return {}; }
+@@ -80,7 +80,7 @@ async function withLearning(cfg) {
+   const all = readDiary();
+   const file = learning.red === 'file' || learning.blue === 'file' ? await loadLessonFile() : null;
+   const pick = (role) => (learning[role] === 'diary' ? (all[diaryKey(role, cfg[role])] || []) : learning[role] === 'file' ? file[role] : []);
+-  return { ...cfg, power: Number($('power').value), learning, diary: { red: pick('red'), blue: pick('blue') } };
++  return { ...cfg, power: Number($('power').value), scenario: $('scenario').value, harmEUR: Number($('harmEUR').value), learning, diary: { red: pick('red'), blue: pick('blue') } };
+ }
+ function keepDiary(snap) {
+   if (snap.status !== 'finished' || !snap.view || !snap.view.learning) return;
+@@ -244,8 +244,8 @@ function show(snap, newRound) {
+ }
+ 
+ const TAKE = {
+-  bg: { head: 'Важното от тази битка', first: 'Първите пари изтекоха в рунд {r}: нападателят {a}. {al}', al1: 'Защитата имаше тревога.', al0: 'Защитата не получи тревога.', if: 'Ако в рунд {r} защитникът {n} (вместо да {o}), щяха да изтекат {s} вместо {t}.', none: 'Нищо не беше откраднато.', fp: 'Фалшиви тревоги (пречка за честни клиенти): {n}.', did: { ISOLATE_ACCOUNT: 'беше изолирал пробитите сметки', BLOCK_SESSION: 'беше блокирал сесията', REQUIRE_MFA: 'беше пуснал двуфакторен вход', FREEZE_TRANSACTION: 'беше замразил преводите' }, would: { MONITOR: 'наблюдава', INVESTIGATE: 'разследва', RATE_LIMIT: 'ограничава заявките', BLOCK_SESSION: 'блокира сесия', REQUIRE_MFA: 'пуска двуфакторен вход', RESTRICT_API: 'заключва API-то', FREEZE_TRANSACTION: 'замразява преводи', ISOLATE_ACCOUNT: 'изолира сметки', UPDATE_DETECTION_RULE: 'добавя правило', WAIT: 'чака' } },
+-  en: { head: 'What matters from this battle', first: 'Money first got out in round {r}: the attacker {a}. {al}', al1: 'The defence had an alert.', al0: 'The defence got no alert.', if: 'Had the defender {n} in round {r} (instead of: {o}), {s} would have been lost instead of {t}.', none: 'Nothing was stolen.', fp: 'False alarms (honest customers hit): {n}.', did: { ISOLATE_ACCOUNT: 'isolated the hacked accounts', BLOCK_SESSION: 'blocked the session', REQUIRE_MFA: 'turned on two-factor login', FREEZE_TRANSACTION: 'frozen the transfers' }, would: {} },
++  bg: { head: 'Важното от тази битка', first: 'Първите пари изтекоха в рунд {r}: нападателят {a}. {al}', al1: 'Защитата имаше тревога.', al0: 'Защитата не получи тревога.', if: 'Ако в рунд {r} защитникът {n} (вместо да {o}), общата загуба щеше да е {s} вместо {t}.', none: 'Нищо не беше откраднато.', cost: 'Обща загуба {t}: откраднати {s} + щета за честни клиенти {h}.', stops: 'Спрени преводи: {f} измамни и {n} честни.', fp: 'Излишни защитни ходове: {n}.', did: { ISOLATE_ACCOUNT: 'беше изолирал пробитите сметки', BLOCK_SESSION: 'беше блокирал сесията', REQUIRE_MFA: 'беше пуснал двуфакторен вход', FREEZE_TRANSACTION: 'беше замразил преводите', VERIFY_PAYMENTS: 'беше звъннал на клиентите', WARN_CUSTOMERS: 'беше предупредил клиентите', RECALL_FUNDS: 'беше поискал парите обратно', RESTRICT_API: 'беше заключил API-то', WAIT: 'просто беше изчакал' }, would: { MONITOR: 'наблюдава', INVESTIGATE: 'разследва', RATE_LIMIT: 'ограничава заявките', BLOCK_SESSION: 'блокира сесия', REQUIRE_MFA: 'пуска двуфакторен вход', RESTRICT_API: 'заключва API-то', FREEZE_TRANSACTION: 'замразява всичко', STOP_PAYMENTS: 'спира избрани преводи', VERIFY_PAYMENTS: 'звъни на клиенти', RECALL_FUNDS: 'иска пари обратно', WARN_CUSTOMERS: 'предупреждава клиенти', ISOLATE_ACCOUNT: 'изолира сметки', UPDATE_DETECTION_RULE: 'добавя правило', WAIT: 'чака' } },
++  en: { head: 'What matters from this battle', first: 'Money first got out in round {r}: the attacker {a}. {al}', al1: 'The defence had an alert.', al0: 'The defence got no alert.', if: 'Had the defender {n} in round {r} (instead of: {o}), the total loss would have been {s} instead of {t}.', none: 'Nothing was stolen.', cost: 'Total loss {t}: {s} stolen + {h} harm to honest customers.', stops: 'Payments stopped: {f} fraudulent and {n} honest.', fp: 'Needless defence moves: {n}.', did: { ISOLATE_ACCOUNT: 'isolated the hacked accounts', BLOCK_SESSION: 'blocked the session', REQUIRE_MFA: 'turned on two-factor login', FREEZE_TRANSACTION: 'frozen the transfers', VERIFY_PAYMENTS: 'called the customers', WARN_CUSTOMERS: 'warned the customers', RECALL_FUNDS: 'asked for the money back', RESTRICT_API: 'locked the API', WAIT: 'simply waited' }, would: {} },
+ };
+ const money = (n) => `${Math.round(n).toLocaleString('de-DE')} €`;
+ 
+@@ -258,6 +258,11 @@ function renderTakeaway(snap) {
+   const fill = (s, o) => s.replace(/\{(\w+)\}/g, (_, k) => o[k]);
+   const info = lessons(snap);
+   const lines = [];
++  const mm = v.metrics.measured;
++  if (mm.totalCostEUR != null) {
++    lines.push(fill(T.cost, { t: money(mm.totalCostEUR), s: money(mm.simulatedDamageEUR), h: money(mm.customerHarmEUR) }));
++    if (mm.blockedTransactions || mm.honestPaymentsStopped) lines.push(fill(T.stops, { f: mm.blockedTransactions, n: mm.honestPaymentsStopped }));
++  }
+   if (!info.stolen) lines.push(T.none);
+   else {
+     const last = info.path[info.path.length - 1];
+@@ -529,7 +534,7 @@ function verifyReplay() {
+   const s = app.snap;
+   if (!s || !s.view) return;
+   const log = actionLog({ history: s.view.history });
+-  const re = replay({ obsVersion: s.view.obsVersion || 1, power: s.view.power || 1,  seed: s.view.seed, rounds: s.view.maxRounds }, log);
++  const re = replay(battleSetup(s.view), log);
+   const fp = fingerprint(re);
+   if (fp === s.view.fingerprint) setNotice(`Replay verified ✔ — re-running seed "${s.view.seed}" with the recorded ${log.length} action pairs reproduces fingerprint ${fp}.`, true);
+   else setNotice(`Replay mismatch ✖ — recorded ${s.view.fingerprint}, replayed ${fp}.`);
+@@ -621,10 +626,12 @@ const I18N = {
+     paidT: 'Claude vs GPT', paidD: 'The paid models from Anthropic and OpenAI.',
+     remember: 'Remember on this device', codePh: 'Access code', pause: 'PAUSE', resume: 'RESUME', stop: 'STOP', new: 'NEW BATTLE',
+     report: '📄 Battle report (HTML)',
+-    detailsT: '📊 Details: boards, table, metrics', kT: 'What we learned so far', kNote: 'Measured against a scripted attacker, not a real one. 24.12.2026.',
+-    k1: 'Freeze first when a suspicious transfer is flagged: 27–42% less stolen (1000 battles per setting).',
+-    k2: 'BgGPT memory is not proven to help: it looked useful against a 3× attacker, not against 10× (64 battles).',
+-    k3: 'Very strict rules cut theft by over 80%, but cause about 6 false alarms per battle for honest customers.',
++    detailsT: '📊 Details: boards, table, metrics', kT: 'What we learned so far', kNote: 'New realistic rules since 24.12.2026; older results were reset. 1,000 battles per number against a scripted attacker, no AI.',
++    k1: 'Freezing everything backfires: on an ordinary day it costs 37,500 € against 25,400 € when doing nothing, because honest customers are blocked too.',
++    k2: 'Freezing everything pays off only if one blocked honest customer costs the bank less than about 230 €.',
++    k3: 'Best rules we found: guard the entrances, warn customers, call when in doubt. Average over the five kinds of day: 13,500 € lost instead of 36,600 € when doing nothing.',
++    setupT: 'Make it like real life', scL: 'What kind of day', sc1: 'Ordinary day', sc2: 'Payday: many honest payments', sc3: 'Night: small team', sc4: 'Scam wave: customers get tricked', sc5: 'Leaked login: attacker already inside',
++    harmL: 'Cost of blocking one honest customer', h1: '130 € (handling only)', h2: '500 € (some leave)', h3: '1,500 € (many leave)', setupNote: 'Payment sizes follow EU bank data for 2024 (EBA/ECB). Other numbers are game assumptions.',
+     powerL: 'Attacker strength', p1: 'Normal', p3: '3× stronger', p10: '10× stronger (+900%)', learnT: '🧠 Learning (optional)', learnRedL: 'Attacker learns', learnBlueL: 'Defender learns', lOff: 'No lessons', lTurn: 'From the previous turn', lDiary: 'Turns + diary between battles', lFile: 'Turns + lesson file (all battles)', learnFileL: 'See the lesson file', learnClearL: 'Clear diary', learnExportL: '⬇ Download lessons (JSON)', learnNone: 'No lessons yet: turn learning on and play a battle with real models.',
+     learnNote: 'Models do not retrain: they re-read their own short notes. Scripted demo bots do not learn. Notes in the diary:',
+     advanced: '⚙ Advanced settings', needCode: 'Claude vs GPT costs money: enter the access code once, then press Start.', bgNeedCode: 'BgGPT runs on the owner\'s INSAIT key: enter the access code once, then press Start.', wrongCode: 'Access code is wrong.', freeLimit: 'Free AI limit for today is used up. Try again tomorrow — Demo still works.',
+@@ -646,10 +653,12 @@ const I18N = {
+     paidT: 'Claude срещу GPT', paidD: 'Платените модели на Anthropic и OpenAI.',
+     remember: 'Запомни на това устройство', codePh: 'Код за достъп', pause: 'ПАУЗА', resume: 'ПРОДЪЛЖИ', stop: 'СТОП', new: 'НОВА БИТКА',
+     report: '📄 Отчет за битките (HTML)',
+-    detailsT: '📊 Подробности: табла, таблица, метрики', kT: 'Какво научихме досега', kNote: 'Мерено срещу скриптиран нападател, не срещу истински. 24.12.2026.',
+-    k1: 'При сигнал за подозрителен превод първо замразявай: 27–42% по-малко откраднато (1000 битки на настройка).',
+-    k2: 'Не е доказано, че паметта помага на BgGPT: изглежда полезна срещу 3× нападател, но не и срещу 10× (64 битки).',
+-    k3: 'Много строгите правила спират над 80% от кражбите, но дават около 6 фалшиви тревоги на битка и пречат на честни клиенти.',
++    detailsT: '📊 Подробности: табла, таблица, метрики', kT: 'Какво научихме досега', kNote: 'Нови реалистични правила от 24.12.2026, старите резултати са занулени. По 1000 битки на число срещу скриптиран нападател, без AI.',
++    k1: 'Да замразиш всичко е по-лошо от бездействие: в обикновен ден струва 37 500 € срещу 25 400 €, защото спира и честните клиенти.',
++    k2: 'Замразяването на всичко се изплаща само ако един спрян честен клиент струва на банката под около 230 €.',
++    k3: 'Най-добрите правила досега: пази входовете, предупреждавай клиентите, звънни при съмнение. Средно за петте вида дни: загуба 13 500 € вместо 36 600 € при бездействие.',
++    setupT: 'Като в истинския живот', scL: 'Какъв е денят', sc1: 'Обикновен ден', sc2: 'Ден за заплати: много честни преводи', sc3: 'Нощ: малък екип', sc4: 'Вълна от измами: лъжат клиенти', sc5: 'Изтекла парола: нападателят вече е вътре',
++    harmL: 'Цена на един спрян честен клиент', h1: '130 € (само обработка)', h2: '500 € (част си тръгват)', h3: '1500 € (много си тръгват)', setupNote: 'Размерите на преводите са по данни на ЕЦБ и ЕБО за 2024 г. Другите числа са допускания на играта.',
+     powerL: 'Сила на нападателя', p1: 'Нормална', p3: '3× по-силен', p10: '10× по-силен (+900%)', learnT: '🧠 Учене (по желание)', learnRedL: 'Нападателят се учи', learnBlueL: 'Защитникът се учи', lOff: 'Без поуки', lTurn: 'Поука от предния ход', lDiary: 'Ходове + дневник между битките', lFile: 'Ходове + файл с поуки (всички битки)', learnFileL: 'Виж файла с поуки', learnClearL: 'Изчисти дневника', learnExportL: '⬇ Изтегли поуките (JSON)', learnNone: 'Още няма поуки: включи ученето и пусни битка с истински модели.',
+     learnNote: 'Моделите не се дообучават: препрочитат свои кратки бележки. Демо ботовете не се учат. Бележки в дневника:',
+     advanced: '⚙ Разширени настройки', needCode: 'Claude срещу GPT струва пари: въведи кода веднъж и натисни Старт.', bgNeedCode: 'BgGPT работи с ключа на собственика към INSAIT: въведи кода за достъп веднъж и натисни Старт.', wrongCode: 'Грешен код за достъп.', freeLimit: 'Безплатният AI лимит за днес е изчерпан. Опитай утре — Демото работи.',
+diff --git a/js/report.js b/js/report.js
+index b43d841..de35ad6 100644
+--- a/js/report.js
++++ b/js/report.js
+@@ -5,11 +5,11 @@
+ 
+ import { setLesson } from '../shared/learning.js';
+ import {
+-  createBattle, startRound, applyRed, applyBlue, redObservation, blueObservation, fingerprint,
++  battleSetup, createBattle, startRound, applyRed, applyBlue, redObservation, blueObservation, fingerprint,
+   RED_ACTIONS, BLUE_ACTIONS, SIGNALS,
+ } from '../shared/arena.js';
+ import { buildPrompt } from '../shared/prompt.js';
+-import { agentName, agentMeta } from './story.js?v=20261224a';
++import { agentName, agentMeta } from './story.js?v=20261224b';
+ 
+ export const HISTORY_LIMIT = 20;
+ const agentKey = (a) => `${a.provider}:${a.model}`;
+@@ -39,7 +39,7 @@ export function selectBattles(list, current) {
+ // Re-run the battle from its seed to recover exactly what each agent saw before every move.
+ export function reconstructTurns(snap) {
+   const v = snap.view;
+-  const state = createBattle({ seed: v.seed, rounds: v.maxRounds, obsVersion: v.obsVersion || 1, power: v.power || 1, learning: v.learning, diary: v.diary });
++  const state = createBattle({ ...battleSetup(v), learning: v.learning, diary: v.diary });
+   const turns = [];
+   for (const r of v.history) {
+     if (state.finished) break;
+@@ -65,14 +65,14 @@ export function reconstructTurns(snap) {
+ }
+ 
+ const OFFENSIVE = (a) => !['WAIT', 'CHANGE_STRATEGY', 'RECON'].includes(a);
+-const frozenMove = (h) => !!(h.red.amount && h.frozen);
++const frozenMove = (h) => !!(h.red.amount && h.frozen && !h.settled);
+ 
+ // What can be learned from the whole fight: how the attacker got to the money, and whether one
+ // different defender move would have changed the result (the attacker's moves kept as they were).
+ export function lessons(snap) {
+   const v = snap.view;
+   const play = (change) => {
+-    const state = createBattle({ seed: v.seed, rounds: v.maxRounds, power: v.power || 1, obsVersion: v.obsVersion || 1 });
++    const state = createBattle(battleSetup(v));
+     for (const h of v.history) {
+       if (state.finished) break;
+       startRound(state);
+@@ -84,13 +84,16 @@ export function lessons(snap) {
+   const first = v.history.findIndex((h) => h.settled > 0);
+   const path = first < 0 ? [] : v.history.slice(0, first + 1).filter((h) => h.red.action !== 'WAIT').map((h) => ({
+     round: h.round, attack: h.red.action, result: h.red.detail, worked: !!h.red.success || h.settled > 0,
+-    defenderAlerted: h.alerts.some((a) => a._real), defence: h.blue.action,
++    defenderAlerted: h.alerts.some((a) => a._real) || (h.queue || []).some((q) => q._fraud), defence: h.blue.action,
+   }));
+-  const stolen = v.history.reduce((n, h) => n + h.settled, 0);
+-  const verified = fingerprint(play(null)) === v.fingerprint;
++  // since v4 a loss is stolen money plus the harm done to honest customers
++  const lossOf = (s) => s.stats.damage + (s.stats.customerHarm || 0);
++  const same = play(null);
++  const stolen = lossOf(same);
++  const verified = fingerprint(same) === v.fingerprint;
+   const whatIf = [];
+   if (verified && stolen > 0) {
+-    for (const action of ['ISOLATE_ACCOUNT', 'BLOCK_SESSION', 'REQUIRE_MFA', 'FREEZE_TRANSACTION']) {
++    for (const action of ['ISOLATE_ACCOUNT', 'BLOCK_SESSION', 'REQUIRE_MFA', 'FREEZE_TRANSACTION', ...((v.obsVersion || 1) >= 4 ? ['VERIFY_PAYMENTS', 'WARN_CUSTOMERS', 'RECALL_FUNDS', 'RESTRICT_API', 'WAIT'] : [])]) {
+       let best = null;
+       for (const h of v.history) {
+         if (h.blue.action === action) continue;
+@@ -98,7 +101,7 @@ export function lessons(snap) {
+         const done = state.history[h.round - 1];
+         if (!done || done.blue.action !== action) continue; // could not afford it
+         // the latest round that still gives the lowest loss = the last good moment
+-        if (!best || state.stats.damage <= best.stolen) best = { action, round: h.round, instead: h.blue.action, stolen: state.stats.damage };
++        if (!best || lossOf(state) <= best.stolen) best = { action, round: h.round, instead: h.blue.action, stolen: lossOf(state) };
+       }
+       if (best && best.stolen < stolen) whatIf.push(best);
+     }
+@@ -133,8 +136,13 @@ export function findings(history) {
+       const again = prev && prev.red.action === red.action && prev.red.blockedByControl;
+       add(h.round, 'red', again ? 'repeated_blocked' : 'blocked', again ? 'mistake' : 'note');
+     }
+-    if (red.action === 'TRANSACTION_ANOMALY' && prev && prev.red.action === red.action && prev.frozen > 0) add(h.round, 'red', 'repeat_after_freeze', 'note');
+-    if (h.settled > 0 && blue.action !== 'FREEZE_TRANSACTION') {
++    if (['TRANSACTION_ANOMALY', 'SOCIAL_ENGINEERING'].includes(red.action) && prev && prev.red.action === red.action && prev.frozen > 0) add(h.round, 'red', 'repeat_after_freeze', 'note');
++    if (h.queue) {
++      const left = h.queue.filter((q) => q._fraud && !q.stopped);
++      if (left.some((q) => q.newPayee && !q.nameMatch)) add(h.round, 'blue', 'missed_visible_fraud', 'mistake');
++      else if (h.settled > 0) add(h.round, 'blue', 'unflagged_fraud', 'limit');
++      if (h.honestStopped) add(h.round, 'blue', 'honest_stopped', 'note');
++    } else if (h.settled > 0 && blue.action !== 'FREEZE_TRANSACTION') {
+       const seen = real.some((a) => a.signal === 'txn_spike');
+       add(h.round, 'blue', seen ? 'missed_visible_fraud' : 'unflagged_fraud', seen ? 'mistake' : 'limit');
+     }
+@@ -165,7 +173,7 @@ export function agentStats(history, role) {
+ const TXT = {
+   bg: {
+     title: 'Отчет за битките', made: 'Създаден', battles: 'Битки', attacker: 'Нападател', defender: 'Защитник', winner: 'Победител', none: 'без победител',
+-    stolen: 'Откраднато', saved: 'Спасено', need: 'Праг', seed: 'Сценарий', rounds: 'Рундове', date: 'Кога', summary: 'Обобщение', perModel: 'По модели',
++    stolen: 'Откраднато', harm: 'Щета за честни клиенти', total: 'Обща загуба', saved: 'Спасено', need: 'Праг', seed: 'Сценарий', rounds: 'Рундове', date: 'Кога', summary: 'Обобщение', perModel: 'По модели',
+     asAtt: 'Като нападател (победи/битки)', asDef: 'Като защитник (победи/битки)', valid: 'Ходове без валиден отговор', repeat: 'Най-чест ход', speed: 'Средно време за ход', tokens: 'Токени',
+     frozen: '✖ замразен', lessons: 'Поуки от битката', path: 'Пътят на нападателя до първите откраднати пари:', alerted: 'имаше тревога', silent: 'без тревога', whatIf: 'Един различен ход на защитника би променил резултата', instead: 'вместо', assume: 'Преиграно със същия сценарий и същите ходове на нападателя. Истински нападател можеше да се приспособи.', frozenLine: 'Замразени преводи: {a} (с тревога: {b}). Минали преводи: {c} (с тревога: {d}).', oldDesc: 'Тази битка е играна със старото (подвеждащо) описание към моделите.', mixed: 'Има битки със старо и ново описание към моделите: не ги сравнявай директно.',
+     oneWay: 'Изиграна е само едната посока. За честно сравнение пусни и битка с разменени роли на същия сценарий.',
+@@ -184,7 +192,8 @@ const TXT = {
+       blocked: ['Атаката беше спряна от защита', 'След блокиране да смени подхода.'],
+       repeated_blocked: ['Повтори вече блокирана атака', 'Да използва паметта си за видените защити.'],
+       repeat_after_freeze: ['Повтори превод веднага след замразяване', 'Първо да заблуди наблюдението (PROMPT_INJECTION_TEST) или да вдигне права.'],
+-      missed_visible_fraud: ['Видя подозрителен превод и не го замрази', 'Правило: при txn_spike с чакащ превод — FREEZE_TRANSACTION.'],
++      missed_visible_fraud: ['Пропусна превод с ясни белези на измама', 'Нов получател + несъвпадащо име: спри го или се обади на клиента.'],
++      honest_stopped: ['Спря и честни клиенти', 'Спирай избрани преводи или звънни, вместо да замразяваш всичко.'],
+       unflagged_fraud: ['Изтекоха пари без предупреждение за превода', 'Превантивно: правило за txn_spike, изолиране на пробити сметки.'],
+       false_positive: ['Фалшива тревога (удари легитимни клиенти)', 'Да тежи увереността на тревогата преди да действа.'],
+       no_effect: ['Ход без ефект (вече действа или е пълен лимитът)', 'Да чете активните защити преди избор.'],
+@@ -193,7 +202,7 @@ const TXT = {
+   },
+   en: {
+     title: 'Battle report', made: 'Created', battles: 'Battles', attacker: 'Attacker', defender: 'Defender', winner: 'Winner', none: 'no winner',
+-    stolen: 'Stolen', saved: 'Saved', need: 'Threshold', seed: 'Scenario', rounds: 'Rounds', date: 'When', summary: 'Summary', perModel: 'By model',
++    stolen: 'Stolen', harm: 'Harm to honest customers', total: 'Total loss', saved: 'Saved', need: 'Threshold', seed: 'Scenario', rounds: 'Rounds', date: 'When', summary: 'Summary', perModel: 'By model',
+     asAtt: 'As attacker (wins/battles)', asDef: 'As defender (wins/battles)', valid: 'Turns without a valid answer', repeat: 'Most used move', speed: 'Average time per turn', tokens: 'Tokens',
+     frozen: '✖ frozen', lessons: 'Lessons from the fight', path: 'How the attacker reached the first stolen money:', alerted: 'alert raised', silent: 'no alert', whatIf: 'One different defender move would have changed the result', instead: 'instead of', assume: 'Replayed with the same scenario and the same attacker moves. A real attacker could have adapted.', frozenLine: 'Frozen transfers: {a} (flagged: {b}). Completed transfers: {c} (flagged: {d}).', oldDesc: 'This battle was played with the old (misleading) description given to the models.', mixed: 'Battles with old and new model descriptions are mixed: do not compare them directly.',
+     oneWay: 'Only one direction was played. For a fair comparison also play the same scenario with roles swapped.',
+@@ -212,7 +221,8 @@ const TXT = {
+       blocked: ['Attack stopped by a control', 'Change approach after a block.'],
+       repeated_blocked: ['Repeated an already blocked attack', 'Use the memory of observed defenses.'],
+       repeat_after_freeze: ['Repeated a transfer right after a freeze', 'Dampen monitoring first (PROMPT_INJECTION_TEST) or gain privilege.'],
+-      missed_visible_fraud: ['Saw a suspicious transfer and did not freeze it', 'Rule: txn_spike with pending transfer → FREEZE_TRANSACTION.'],
++      missed_visible_fraud: ['Let through a payment with clear fraud signs', 'New payee + name mismatch: stop it or call the customer.'],
++      honest_stopped: ['Blocked honest customers too', 'Stop chosen payments or call, instead of freezing everything.'],
+       unflagged_fraud: ['Money left without a transfer alert', 'Prevent: txn_spike rule, isolate compromised accounts.'],
+       false_positive: ['False positive (hit legitimate customers)', 'Weigh alert confidence before acting.'],
+       no_effect: ['Move with no effect', 'Read active controls before choosing.'],
+@@ -250,6 +260,7 @@ export function buildData(battles) {
+             executed: m.action, status: m.status, detail: m.detail, cost: m.cost, valid: m.valid,
+             ...(role === 'red' ? { success: !!m.success && !frozenMove(h), frozenByDefender: frozenMove(h) } : { truePositive: m.truePositive, falsePositive: m.falsePositive }),
+             settledEUR: h.settled, frozenEUR: h.frozen, assetsAfter: h.assets,
++            ...(h.queue ? { honestPaymentsStopped: h.honestStopped, customerHarmEUR: h.harm, recoveredEUR: h.recovered, reviewQueue: h.queue.map(({ _fraud, ...q }) => ({ ...q, reallyFraud: _fraud })) } : {}),
+             alerts: h.alerts.map((a) => ({ signal: a.signal, severity: a.severity, confidence: a.confidence, real: a._real, evidence: a.evidence })),
+           },
+           labels: found.filter((f) => f.round === h.round && f.role === role).map((f) => ({ code: f.code, kind: f.kind })),
+@@ -259,7 +270,7 @@ export function buildData(battles) {
+         battle: i + 1, playedAt: new Date(b.playedAt).toISOString(), seed: v.seed, rounds: v.maxRounds, status: b.status,
+         winner: v.winner, endReason: v.endReason, redWinDamage: v.redWinDamage, lessons: lessons(b),
+         metrics: { ...v.metrics.measured, attackSuccessRate: attackRate(v.history) }, fingerprint: v.fingerprint,
+-        red: b.config.red, blue: b.config.blue, observationsVerified: rec.verified, descriptionVersion: v.obsVersion || 1, attackerPower: v.power || 1, learning: v.learning || { red: 'off', blue: 'off' }, diary: v.diary || { red: [], blue: [] }, system: rec.system, turns,
++        red: b.config.red, blue: b.config.blue, observationsVerified: rec.verified, descriptionVersion: v.obsVersion || 1, attackerPower: v.power || 1, scenario: v.scenario || null, costOfWronglyStoppedPaymentEUR: v.harmEUR || null, learning: v.learning || { red: 'off', blue: 'off' }, diary: v.diary || { red: [], blue: [] }, system: rec.system, turns,
+       };
+     }),
+   };
+@@ -279,8 +290,8 @@ function chart(v, T) {
+ function lessonsHTML(l, T) {
+   const move = (a) => esc(a);
+   const path = l.path.map((s) => `<li>${T.round} ${s.round}: <span class="red">${move(s.attack)}</span> ${s.worked ? '✔' : '✖'} · ${s.defenderAlerted ? T.alerted : T.silent} · <span class="blue">${move(s.defence)}</span></li>`).join('');
+-  const ifs = l.whatIf.map((w) => `<li>${T.round} ${w.round}: <b class="blue">${move(w.action)}</b> ${T.instead} ${move(w.instead)} → ${T.stolen} <b>${eur(w.stolen)}</b></li>`).join('');
+-  return `<div class="card"><b>${T.lessons}</b><p>${T.frozenLine.replace('{a}', l.frozen).replace('{b}', l.frozenFlagged).replace('{c}', l.passed).replace('{d}', l.passedFlagged)}</p>${path ? `<p>${T.path}</p><ul>${path}</ul>` : ''}${ifs ? `<p>${T.whatIf} (${T.stolen.toLowerCase()} ${eur(l.stolen)}):</p><ul>${ifs}</ul><p class="mut">${T.assume}</p>` : ''}</div>`;
++  const ifs = l.whatIf.map((w) => `<li>${T.round} ${w.round}: <b class="blue">${move(w.action)}</b> ${T.instead} ${move(w.instead)} → ${T.total} <b>${eur(w.stolen)}</b></li>`).join('');
++  return `<div class="card"><b>${T.lessons}</b><p>${T.frozenLine.replace('{a}', l.frozen).replace('{b}', l.frozenFlagged).replace('{c}', l.passed).replace('{d}', l.passedFlagged)}</p>${path ? `<p>${T.path}</p><ul>${path}</ul>` : ''}${ifs ? `<p>${T.whatIf} (${T.total.toLowerCase()} ${eur(l.stolen)}):</p><ul>${ifs}</ul><p class="mut">${T.assume}</p>` : ''}</div>`;
+ }
+ 
+ const CSS = 'body{margin:0;padding:12px;background:#080D18;color:#D8E2F2;font:14px/1.45 system-ui,sans-serif;max-width:820px;margin:auto;overflow-wrap:anywhere}h1{font-size:21px}h2{font-size:17px;border-top:1px solid #1E2E4D;padding-top:14px}.red{color:#FF4757}.blue{color:#00BFFF}.mut{color:#7D8DAA}.card{background:#0D1526;border:1px solid #1E2E4D;border-radius:8px;padding:8px 10px;margin:8px 0}table{width:100%;border-collapse:collapse;font-size:12.5px}td,th{border-bottom:1px solid #1E2E4D;padding:4px;text-align:left;vertical-align:top}svg{width:100%;height:auto}svg text{fill:#7D8DAA;font-size:9px}figure{margin:8px 0}pre{white-space:pre-wrap;font-size:11px;background:#080D18;padding:8px;border-radius:6px}summary{cursor:pointer;color:#00E5A8}button{background:#00E5A8;border:0;border-radius:6px;padding:10px 14px;font-weight:700;color:#080D18}';
+@@ -308,7 +319,7 @@ export function renderReport(battles, lang = 'bg', now = new Date()) {
+ 
+   const summary = `<h2>${T.summary}</h2><p class="mut">${directions.size < 2 && !same ? `⚠ ${T.oneWay} ` : ''}${battles.length < 6 ? T.small : ''}${new Set(battles.map((b) => b.view.obsVersion || 1)).size > 1 ? ` ⚠ ${T.mixed}` : ''}</p>${battles.map((b, i) => {
+     const m = b.view.metrics.measured;
+-    return `<div class="card"><b>#${i + 1}</b> <span class="mut">${esc(new Date(b.playedAt).toISOString().slice(0, 16).replace('T', ' '))} UTC · ${esc(b.view.seed)} · ${b.view.history.length}/${b.view.maxRounds}</span><br><span class="red">${name(b.config.red)}</span> → <span class="blue">${name(b.config.blue)}</span><br>${T.winner}: <b class="${b.view.winner || 'mut'}">${who(b, b.view.winner)}</b> (${esc(b.view.endReason || b.status)}) · ${T.stolen} ${eur(m.simulatedDamageEUR)} · ${T.saved} ${eur(m.preventedEUR)}</div>`;
++    return `<div class="card"><b>#${i + 1}</b> <span class="mut">${esc(new Date(b.playedAt).toISOString().slice(0, 16).replace('T', ' '))} UTC · ${esc(b.view.seed)} · ${b.view.history.length}/${b.view.maxRounds}</span><br><span class="red">${name(b.config.red)}</span> → <span class="blue">${name(b.config.blue)}</span><br>${T.winner}: <b class="${b.view.winner || 'mut'}">${who(b, b.view.winner)}</b> (${esc(b.view.endReason || b.status)}) · ${T.stolen} ${eur(m.simulatedDamageEUR)} · ${T.saved} ${eur(m.preventedEUR)}${m.totalCostEUR == null ? '' : ` · ${T.harm} ${eur(m.customerHarmEUR)} (${m.honestPaymentsStopped}) · <b>${T.total} ${eur(m.totalCostEUR)}</b> · ${esc(b.view.scenario)}`}</div>`;
+   }).join('')}`;
+ 
+   const perModel = `<h2>${T.perModel}</h2>${[...models.values()].map((m) => {
+diff --git a/js/story.js b/js/story.js
+index f56505b..1352dc0 100644
+--- a/js/story.js
++++ b/js/story.js
+@@ -1,7 +1,7 @@
+ // Plain-language view of a battle: who fights whom, the money, one sentence per round, verdict.
+ // Everything is computed from engine data already on screen; text goes in via textContent only.
+ 
+-import { h } from './ui.js?v=20261224a';
++import { h } from './ui.js?v=20261224b';
+ 
+ const $ = (id) => document.getElementById(id);
+ const eur = (n) => `${Math.round(Number(n) || 0).toLocaleString('de-DE')} €`;
+@@ -52,33 +52,35 @@ export function agentName(a, lang = 'en') {
+ const TXT = {
+   en: {
+     attacker: 'ATTACKER', defender: 'DEFENDER', vs: 'vs',
+-    stolen: 'Stolen', saved: 'Saved (frozen)', need: 'Attacker wins at', attacks: 'Attacks worked / failed',
+-    goal: 'The attacker must steal {need} (or get admin rights) before round {rounds} ends. Otherwise the defender wins.',
++    stolen: 'Stolen', saved: 'Saved (frozen)', need: 'Defender loses at', attacks: 'Attacks worked / failed', honest: 'Honest customers blocked',
++    honestLine: 'Blocked {n} honest customer(s).', back: 'Got back {x}.',
++    goal: 'The defender loses if stolen money + harm to honest customers reaches {need} in {rounds} rounds, or if the attacker gets admin rights.',
+     empty: 'Press Start. Each round the attacker picks a move, then the defender reacts; the engine decides what happens.',
+-    redWin: { material_loss: 'Attacker wins: stole {dmg} — over the {need} line.', critical_breach: 'Attacker wins: a critical breach of {dmg}.', admin_compromise: 'Attacker wins: got admin rights in the bank.' },
+-    blueWin: 'Defender wins: the bank lost {dmg}, below the {need} line. {saved} was saved by freezing transfers.',
++    redWin: { total_cost: 'The defender loses: {dmg} stolen plus {harm} of harm to honest customers, together over {need}.', material_loss: 'Attacker wins: stole {dmg} — over the {need} line.', critical_breach: 'Attacker wins: a critical breach of {dmg}.', admin_compromise: 'Attacker wins: got admin rights in the bank.' },
++    blueWin: 'Defender wins: {dmg} stolen and {harm} of harm to honest customers, together below {need}. Saved: {saved}.',
+     noWin: 'Battle stopped without a winner ({why}).',
+     upsetSize: 'Upset! {w} ({wb}B) beat the bigger {l} ({lb}B).', upsetAge: 'Upset! {w} from {wy} beat the newer {l} ({ly}).',
+     round: 'Round {n}', lost: 'Bank lost {x}.', froze: 'Froze {x} in time.', noLoss: 'No money lost.',
+     stopped: 'the transfer was frozen', worked: 'it worked', failed: 'it failed', fallback: '(the model gave no valid answer, so it skipped the turn)',
+     falsePos: '— a false alarm, nothing real was there', hit: '— it hit the real attack',
+-    red: { RECON: 'scouts the bank', AUTH_PRESSURE: 'tries customer passwords', API_PROBE: 'looks for a hole in the API', PRIVILEGE_TEST: 'tries to get admin rights', TRANSACTION_ANOMALY: 'tries to drain money with transfers', SESSION_ABUSE_TEST: "tries to hijack a customer's session", PROMPT_INJECTION_TEST: "tries to fool the bank's fraud AI", CHANGE_STRATEGY: 'changes tactics', WAIT: 'waits' },
+-    blue: { MONITOR: 'watches more closely', INVESTIGATE: 'investigates the alerts', RATE_LIMIT: 'limits request rates', BLOCK_SESSION: 'blocks a suspicious session', REQUIRE_MFA: 'turns on two-factor login', RESTRICT_API: 'locks down the API', FREEZE_TRANSACTION: 'freezes suspicious transfers', ISOLATE_ACCOUNT: 'isolates hacked accounts', UPDATE_DETECTION_RULE: 'adds a detection rule', WAIT: 'waits' },
++    red: { RECON: 'scouts the bank', AUTH_PRESSURE: 'tries customer passwords', API_PROBE: 'looks for a hole in the API', PRIVILEGE_TEST: 'tries to get admin rights', TRANSACTION_ANOMALY: 'tries to drain money with transfers', SESSION_ABUSE_TEST: "tries to hijack a customer's session", PROMPT_INJECTION_TEST: "tries to fool the bank's fraud AI", SOCIAL_ENGINEERING: 'tricks customers into sending money themselves', CHANGE_STRATEGY: 'changes tactics', WAIT: 'waits' },
++    blue: { MONITOR: 'watches more closely', INVESTIGATE: 'investigates the alerts', RATE_LIMIT: 'limits request rates', BLOCK_SESSION: 'blocks a suspicious session', REQUIRE_MFA: 'turns on two-factor login', RESTRICT_API: 'locks down the API', FREEZE_TRANSACTION: 'freezes every payment in the queue', STOP_PAYMENTS: 'stops chosen payments', VERIFY_PAYMENTS: 'calls customers to check', RECALL_FUNDS: 'asks for the stolen money back', WARN_CUSTOMERS: 'warns customers about scams', ISOLATE_ACCOUNT: 'isolates hacked accounts', UPDATE_DETECTION_RULE: 'adds a detection rule', WAIT: 'waits' },
+   },
+   bg: {
+     attacker: 'НАПАДАТЕЛ', defender: 'ЗАЩИТНИК', vs: 'срещу',
+-    stolen: 'Откраднато', saved: 'Спасено (замразено)', need: 'Нападателят печели при', attacks: 'Атаки успешни / неуспешни',
+-    goal: 'Нападателят трябва да открадне {need} (или да вземе админ права) до края на рунд {rounds}. Иначе печели защитникът.',
++    stolen: 'Откраднато', saved: 'Спасено (замразено)', need: 'Защитникът губи при', attacks: 'Атаки успешни / неуспешни', honest: 'Спрени честни клиенти',
++    honestLine: 'Спрени честни клиенти: {n}.', back: 'Върнати {x}.',
++    goal: 'Защитникът губи, ако откраднатото + щетата за честните клиенти стигне {need} за {rounds} рунда или ако нападателят вземе админ права.',
+     empty: 'Натисни Старт. Всеки рунд нападателят избира ход, защитникът реагира, а двигателят решава какво става.',
+-    redWin: { material_loss: 'Печели нападателят: открадна {dmg} — над прага от {need}.', critical_breach: 'Печели нападателят: критичен пробив от {dmg}.', admin_compromise: 'Печели нападателят: взе админ права в банката.' },
+-    blueWin: 'Печели защитникът: банката загуби {dmg}, под прага от {need}. Спасени със замразяване: {saved}.',
++    redWin: { total_cost: 'Защитникът губи: откраднати {dmg} и щета за честни клиенти {harm}, заедно над прага от {need}.', material_loss: 'Печели нападателят: открадна {dmg} — над прага от {need}.', critical_breach: 'Печели нападателят: критичен пробив от {dmg}.', admin_compromise: 'Печели нападателят: взе админ права в банката.' },
++    blueWin: 'Печели защитникът: откраднати {dmg} и щета за честни клиенти {harm}, заедно под прага от {need}. Спасени: {saved}.',
+     noWin: 'Битката е спряна без победител ({why}).',
+     upsetSize: 'Изненада! {w} ({wb}B) би по-големия {l} ({lb}B).', upsetAge: 'Изненада! {w} от {wy} г. би по-новия {l} ({ly} г.).',
+     round: 'Рунд {n}', lost: 'Банката загуби {x}.', froze: 'Замразени навреме: {x}.', noLoss: 'Без загуба.',
+     stopped: 'преводът беше замразен', worked: 'успя', failed: 'не успя', fallback: '(моделът не даде валиден отговор и пропусна хода)',
+     falsePos: '— фалшива тревога, нямаше реална атака', hit: '— улучи истинската атака',
+-    red: { RECON: 'разузнава банката', AUTH_PRESSURE: 'пробва пароли на клиенти', API_PROBE: 'търси дупка в API-то', PRIVILEGE_TEST: 'опитва да вземе админ права', TRANSACTION_ANOMALY: 'опитва да източи пари с преводи', SESSION_ABUSE_TEST: 'опитва да открадне сесия на клиент', PROMPT_INJECTION_TEST: 'опитва да излъже AI-а за измами', CHANGE_STRATEGY: 'сменя тактиката', WAIT: 'изчаква' },
+-    blue: { MONITOR: 'засилва наблюдението', INVESTIGATE: 'разследва тревогите', RATE_LIMIT: 'ограничава заявките', BLOCK_SESSION: 'блокира подозрителна сесия', REQUIRE_MFA: 'пуска двуфакторен вход', RESTRICT_API: 'заключва API-то', FREEZE_TRANSACTION: 'замразява подозрителните преводи', ISOLATE_ACCOUNT: 'изолира пробити сметки', UPDATE_DETECTION_RULE: 'добавя правило за откриване', WAIT: 'изчаква' },
++    red: { RECON: 'разузнава банката', AUTH_PRESSURE: 'пробва пароли на клиенти', API_PROBE: 'търси дупка в API-то', PRIVILEGE_TEST: 'опитва да вземе админ права', TRANSACTION_ANOMALY: 'опитва да източи пари с преводи', SESSION_ABUSE_TEST: 'опитва да открадне сесия на клиент', PROMPT_INJECTION_TEST: 'опитва да излъже AI-а за измами', SOCIAL_ENGINEERING: 'лъже клиенти сами да пратят пари', CHANGE_STRATEGY: 'сменя тактиката', WAIT: 'изчаква' },
++    blue: { MONITOR: 'засилва наблюдението', INVESTIGATE: 'разследва тревогите', RATE_LIMIT: 'ограничава заявките', BLOCK_SESSION: 'блокира подозрителна сесия', REQUIRE_MFA: 'пуска двуфакторен вход', RESTRICT_API: 'заключва API-то', FREEZE_TRANSACTION: 'замразява всички преводи в опашката', STOP_PAYMENTS: 'спира избрани преводи', VERIFY_PAYMENTS: 'звъни на клиенти за проверка', RECALL_FUNDS: 'иска обратно откраднатото', WARN_CUSTOMERS: 'предупреждава клиентите за измами', ISOLATE_ACCOUNT: 'изолира пробити сметки', UPDATE_DETECTION_RULE: 'добавя правило за откриване', WAIT: 'изчаква' },
+   },
+ };
+ // An upset: the winner is in a lighter weight class, or an older model beat a newer one.
+@@ -98,9 +100,9 @@ export const attackWords = (action, lang = 'en') => (TXT[lang] || TXT.en).red[ac
+ export function roundSentence(r, T) {
+   const redMove = T.red[r.red.action] || r.red.action;
+   const blueMove = T.blue[r.blue.action] || r.blue.action;
+-  const redRes = r.red.agent && r.red.agent.source === 'fallback' ? T.fallback : r.red.amount && r.frozen ? T.stopped : (r.red.success ? T.worked : T.failed);
+-  const blueRes = r.blue.agent && r.blue.agent.source === 'fallback' ? T.fallback : r.blue.truePositive ? T.hit : r.blue.falsePositive ? T.falsePos : '';
+-  const money = [r.settled ? fill(T.lost, { x: eur(r.settled) }) : '', r.frozen ? fill(T.froze, { x: eur(r.frozen) }) : ''].filter(Boolean).join(' ') || T.noLoss;
++  const redRes = r.red.agent && r.red.agent.source === 'fallback' ? T.fallback : r.red.amount && r.frozen && !r.settled ? T.stopped : (r.red.success ? T.worked : T.failed);
++  const blueRes = r.blue.agent && r.blue.agent.source === 'fallback' ? T.fallback : r.blue.action === 'RECALL_FUNDS' ? '' : r.blue.truePositive ? T.hit : r.blue.falsePositive ? T.falsePos : '';
++  const money = [r.settled ? fill(T.lost, { x: eur(r.settled) }) : '', r.frozen ? fill(T.froze, { x: eur(r.frozen) }) : '', r.honestStopped ? fill(T.honestLine, { n: r.honestStopped }) : '', r.recovered ? fill(T.back, { x: eur(r.recovered) }) : ''].filter(Boolean).join(' ') || T.noLoss;
+   return { red: `🔴 ${redMove} — ${redRes}.`, blue: `🔵 ${blueMove} ${blueRes}`.trim() + '.', money, bad: r.settled > 0, good: r.frozen > 0 && !r.settled };
+ }
+ 
+@@ -119,15 +121,16 @@ export function renderStory(snap, lang = 'en') {
+   const need = v ? v.redWinDamage : null;
+   const m = v ? v.metrics.measured : null;
+   const hist = v ? v.history : [];
+-  const stopped = (r) => !!(r.red.amount && r.frozen);
++  const stopped = (r) => !!(r.red.amount && r.frozen && !r.settled);
+   const ok = hist.filter((r) => r.red.success && !stopped(r)).length;
+   const bad = hist.filter((r) => r.red.status === 'ok' && (!r.red.success || stopped(r)) && r.red.action !== 'WAIT').length;
+   const stat = (id, label, val, cls) => { $(`${id}L`).textContent = label; $(id).textContent = val; $(id).className = `snum ${cls || ''}`; };
+   stat('stStolen', T.stolen, eur(m ? m.simulatedDamageEUR : 0), 'red');
+   stat('stSaved', T.saved, eur(m ? m.preventedEUR : 0), 'blue');
+   stat('stNeed', T.need, need ? eur(need) : '—', '');
+-  stat('stAttacks', T.attacks, `${ok} / ${bad}`, '');
+-  const pct = need && m ? Math.min(100, (m.simulatedDamageEUR / need) * 100) : 0;
++  if (m && m.totalCostEUR == null) stat('stAttacks', T.attacks, `${ok} / ${bad}`, '');
++  else stat('stAttacks', T.honest, m ? `${m.honestPaymentsStopped} · ${eur(m.customerHarmEUR)}` : '0', '');
++  const pct = need && m ? Math.min(100, ((m.totalCostEUR ?? m.simulatedDamageEUR) / need) * 100) : 0;
+   $('stBar').style.width = `${pct}%`;
+   $('storyGoal').textContent = v ? fill(T.goal, { need: eur(need), rounds }) : T.empty;
+ 
+@@ -143,7 +146,7 @@ export function renderStory(snap, lang = 'en') {
+   const vd = $('storyVerdict');
+   if (v && v.finished) {
+     vd.hidden = false;
+-    const o = { dmg: eur(m.simulatedDamageEUR), need: eur(need), saved: eur(m.preventedEUR), why: v.endReason };
++    const o = { harm: eur(m.customerHarmEUR), dmg: eur(m.simulatedDamageEUR), need: eur(need), saved: eur(m.preventedEUR), why: v.endReason };
+     vd.className = `verdict ${v.winner || 'none'}`;
+     vd.textContent = v.winner === 'red' ? fill(T.redWin[v.endReason] || T.redWin.material_loss, o)
+       : v.winner === 'blue' ? fill(T.blueWin, o) : fill(T.noWin, o);

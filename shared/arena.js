@@ -126,7 +126,7 @@ export const BLUE_ACTIONS = {
   ISOLATE_ACCOUNT: { target: 'customer_accounts', cost: 6, effect: 'Immediately isolate compromised accounts.', kind: 'containment', impact: 2 },
   UPDATE_DETECTION_RULE: { target: 'soc', cost: 7, effect: 'Permanent +50% detection for one signal (target = signal name).', kind: 'preventive', impact: 0, needsTarget: true },
   STOP_PAYMENTS: { target: 'transactions', cost: 9, since: 4, effect: 'Immediately stop only the listed payments from reviewQueue.', kind: 'containment', impact: 0, idsTarget: 'required' },
-  VERIFY_PAYMENTS: { target: 'transactions', cost: 9, since: 4, effect: 'Call the customers before paying (up to 4 payments per shift, 2 at night). Catches most stolen-account payments and some scams; honest payments go through with a short delay.', kind: 'containment', impact: 0, idsTarget: 'optional' },
+  VERIFY_PAYMENTS: { target: 'transactions', cost: 9, since: 4, effect: 'Call the customers before paying (up to 4 payments per shift, 2 at night; list them most suspicious first). Catches most stolen-account payments and some scams; honest payments go through with a short delay.', kind: 'containment', impact: 0, idsTarget: 'optional' },
   RECALL_FUNDS: { target: 'transactions', cost: 6, since: 4, effect: "Ask the receiving banks to return last round's stolen money. Often works for ordinary transfers, rarely for instant ones.", kind: 'recovery', impact: 0 },
   WARN_CUSTOMERS: { target: 'customers', cost: 7, since: 4, effect: 'Scam warnings in the app for 3 rounds (from next round): fewer customers get tricked.', kind: 'preventive', impact: 0 },
   WAIT: { target: 'soc', cost: 0, effect: 'Do nothing; recover 10 resources.', kind: 'none', impact: 0 },
@@ -167,7 +167,9 @@ const boost = (p, k) => (k === 1 ? p : (p * k) / (p * k + 1 - p));
 // truth no longer leaks into Blue's memory, and Blue sees the result of its INVESTIGATE.
 // v3: a frozen transfer is the defender's success and the attacker's failure everywhere.
 // v4: the real-life layer above.
-export const OBS_VERSION = 4;
+// v5: a strong attacker can no longer make the review queue blind, and calls follow the defender's own order.
+export const OBS_VERSION = 5;
+export const MIN_FLAG_CHANCE = 0.3; // every fraudulent payment has at least this chance to reach the queue
 export const DEFAULT_ROUNDS = 10;
 const START_RESOURCES = 100;
 const REGEN = 4;
@@ -460,7 +462,9 @@ function fillQueue(state) {
   const cur = state.current;
   const sc = SCENARIOS[state.scenario];
   const caught = state.bank.pending.filter((t) => t.round === state.round);
-  for (const t of caught) t.flagged = nextRandom(state) < boost(clamp((t.scam ? 0.4 : 0.6) * detectionMultiplier(state, 'txn_spike'), 0, 0.95), 1 / state.power);
+  const floor = state.obsVersion >= 5 ? MIN_FLAG_CHANCE : 0;
+  for (const t of caught) t.flagged = nextRandom(state) < Math.max(floor, boost(clamp((t.scam ? 0.4 : 0.6) * detectionMultiplier(state, 'txn_spike'), 0, 0.95), 1 / state.power));
+  cur.fraudMade = caught.length;
   // sharper fraud rules also catch more honest customers
   const wider = (ruleOn(state, 'txn_spike') ? 1.3 : 1) * (active(state, state.controls.monitor) ? 1.15 : 1);
   const n = Math.round(randInt(state, sc.honest[0], sc.honest[1]) * wider);
@@ -703,7 +707,9 @@ export function applyBlue(state, proposal) {
     }
     case 'VERIFY_PAYMENTS': {
       const ids = parseIds(norm.target);
-      const list = (ids.length ? cur.queue.filter((t) => ids.includes(t.id)) : [...cur.queue].sort((a, b) => b.risk - a.risk)).slice(0, SCENARIOS[state.scenario].verify);
+      // v5: when more are listed than the shift can call, the defender's first choices are called
+      const named = state.obsVersion >= 5 ? ids.map((id) => cur.queue.find((t) => t.id === id)).filter(Boolean) : cur.queue.filter((t) => ids.includes(t.id));
+      const list = (ids.length ? named : [...cur.queue].sort((a, b) => b.risk - a.risk)).slice(0, SCENARIOS[state.scenario].verify);
       const caught = list.filter((t) => t.fraud && nextRandom(state) < (t.scam ? 0.6 : 0.95)); // tricked customers often insist
       const honest = list.filter((t) => !t.fraud).length;
       stopPayments(state, caught, res);
@@ -815,6 +821,7 @@ function finishRound(state) {
     record.honestStopped = cur.honestStopped || 0;
     record.harm = cur.harm || 0;
     record.recovered = cur.recovered || 0;
+    record.fraudMade = cur.fraudMade || 0;
   }
   state.history.push(record);
   state.current = null;

@@ -1,0 +1,8 @@
+.learn { max-width: 760px; margin: 0 auto; padding: 16px; font-size: 17px; line-height: 1.55; }
+.learn h1 { font-size: 24px; }
+.learn h2 { font-size: 20px; margin: 30px 0 8px; color: var(--accent); letter-spacing: 0; }
+.learn h3 { font-size: 14px; margin: 14px 0 2px; }
+.learn p, .learn ul { margin: 6px 0; }
+.learn pre { background: var(--bg2); border: 1px solid var(--line); border-radius: 8px; padding: 10px; overflow-x: auto; font: 13px/1.45 var(--mono); }
+.learn nav a { display: inline-block; margin: 4px 8px 4px 0; }
+.learn .note { color: var(--muted); font-size: 15px; }

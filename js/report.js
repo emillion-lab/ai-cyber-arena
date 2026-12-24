@@ -9,7 +9,8 @@ import {
   RED_ACTIONS, BLUE_ACTIONS, SIGNALS,
 } from '../shared/arena.js';
 import { buildPrompt } from '../shared/prompt.js';
-import { agentName, agentMeta } from './story.js?v=20261224c';
+import { insightLines } from './insights-text.js?v=20261224d';
+import { agentName, agentMeta } from './story.js?v=20261224d';
 
 export const HISTORY_LIMIT = 20;
 const agentKey = (a) => `${a.provider}:${a.model}`;
@@ -350,7 +351,9 @@ export function renderReport(battles, lang = 'bg', now = new Date()) {
       const alerts = h.alerts.length ? `<table>${h.alerts.map((a) => `<tr><td>${esc(a.signal)}</td><td>${esc(a.severity)} ${a.confidence}</td><td>${a._real ? T.real : T.noise}</td><td class="mut">${esc(a.evidence || '')}</td></tr>`).join('')}</table>` : '<span class="mut">—</span>';
       return `<div class="card"><b>${T.round} ${h.round}</b> · ${T.stolen} ${eur(h.settled)} · ${T.saved} ${eur(h.frozen)} · ${esc(h.threat.level)}${side('red')}<p><b>${T.alerts}</b></p>${alerts}${side('blue')}</div>`;
     }).join('');
-    const les = lessonsHTML(d.lessons, T);
+    const more = insightLines(v, lang);
+    const learn = more.lines.length ? `<div class="card"><b>${esc(more.head)}</b><ul>${more.lines.map((l) => `<li>${esc(l.text)}${l.anchor ? ` <a style="color:#00E5A8" href="https://emillion-lab.github.io/ai-cyber-arena/learn.html#${l.anchor}">${esc(more.how)}</a>` : ''}</li>`).join('')}</ul></div>` : '';
+    const les = learn + lessonsHTML(d.lessons, T);
     return `<h2>#${i + 1}: <span class="red">${name(b.config.red)}</span> → <span class="blue">${name(b.config.blue)}</span></h2>${chart(v, T)}<p class="mut">${d.observationsVerified ? T.verified : T.unverified}${d.descriptionVersion < 2 ? ` ${T.oldDesc}` : ''}</p>${les}<details${battles.length === 1 ? ' open' : ''}><summary>${T.rounds}: ${v.history.length}</summary>${rounds}</details>`;
   }).join('');
 

@@ -1,10 +1,11 @@
 // AI Cyber Arena — browser controller.
 import { battleSetup, replay, actionLog, historyToCSV, fingerprint, ENGINE_VERSION, ROUND_OPTIONS } from '../shared/arena.js';
 import { cleanLearning, cleanDiary, diaryEntries, collectLessons } from '../shared/learning.js';
-import { LocalRunner, RemoteRunner, ArenaAPI, label, explain } from './api.js?v=20261224c';
-import { renderSnapshot, renderEmpty, setNotice, renderChampionship } from './ui.js?v=20261224c';
-import { renderStory, agentName, agentMeta, attackWords } from './story.js?v=20261224c';
-import { addToHistory, selectBattles, renderReport, lessons } from './report.js?v=20261224c';
+import { LocalRunner, RemoteRunner, ArenaAPI, label, explain } from './api.js?v=20261224d';
+import { renderSnapshot, renderEmpty, setNotice, renderChampionship } from './ui.js?v=20261224d';
+import { renderStory, agentName, agentMeta, attackWords } from './story.js?v=20261224d';
+import { insightLines } from './insights-text.js?v=20261224d';
+import { addToHistory, selectBattles, renderReport, lessons } from './report.js?v=20261224d';
 
 const $ = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -274,7 +275,20 @@ function renderTakeaway(snap) {
   if (fp) lines.push(fill(T.fp, { n: fp }));
   const title = document.createElement('h3');
   title.textContent = T.head;
-  box.replaceChildren(title, ...lines.map((x) => { const p = document.createElement('p'); p.textContent = x; return p; }));
+  const para = (text) => { const p = document.createElement('p'); p.textContent = text; return p; };
+  const more = insightLines(v, lang);
+  const sub = document.createElement('h3');
+  sub.textContent = more.head;
+  const list = more.lines.map((l) => {
+    const p = para(l.text);
+    if (l.anchor) {
+      const a = document.createElement('a');
+      a.href = `learn.html#${l.anchor}`; a.target = '_blank'; a.rel = 'noopener'; a.textContent = ` ${more.how}`;
+      p.append(a);
+    }
+    return p;
+  });
+  box.replaceChildren(title, ...lines.map(para), ...(list.length ? [sub, ...list] : []));
 }
 
 async function startBattle(override) {

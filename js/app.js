@@ -1,10 +1,10 @@
 // AI Cyber Arena — browser controller.
 import { battleSetup, replay, actionLog, historyToCSV, fingerprint, ENGINE_VERSION, ROUND_OPTIONS } from '../shared/arena.js';
 import { cleanLearning, cleanDiary, diaryEntries, collectLessons } from '../shared/learning.js';
-import { LocalRunner, RemoteRunner, ArenaAPI, label, explain } from './api.js?v=20261224b';
-import { renderSnapshot, renderEmpty, setNotice, renderChampionship } from './ui.js?v=20261224b';
-import { renderStory, agentName, agentMeta, attackWords } from './story.js?v=20261224b';
-import { addToHistory, selectBattles, renderReport, lessons } from './report.js?v=20261224b';
+import { LocalRunner, RemoteRunner, ArenaAPI, label, explain } from './api.js?v=20261224c';
+import { renderSnapshot, renderEmpty, setNotice, renderChampionship } from './ui.js?v=20261224c';
+import { renderStory, agentName, agentMeta, attackWords } from './story.js?v=20261224c';
+import { addToHistory, selectBattles, renderReport, lessons } from './report.js?v=20261224c';
 
 const $ = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -626,10 +626,10 @@ const I18N = {
     paidT: 'Claude vs GPT', paidD: 'The paid models from Anthropic and OpenAI.',
     remember: 'Remember on this device', codePh: 'Access code', pause: 'PAUSE', resume: 'RESUME', stop: 'STOP', new: 'NEW BATTLE',
     report: '📄 Battle report (HTML)',
-    detailsT: '📊 Details: boards, table, metrics', kT: 'What we learned so far', kNote: 'New realistic rules since 24.12.2026; older results were reset. 1,000 battles per number against a scripted attacker, no AI.',
-    k1: 'Freezing everything backfires: on an ordinary day it costs 37,500 € against 25,400 € when doing nothing, because honest customers are blocked too.',
+    detailsT: '📊 Details: boards, table, metrics', kT: 'What we learned so far', kNote: 'New realistic rules since 24.12.2026; older results were reset. At least 1,000 battles per number against a scripted attacker, no AI.',
+    k1: 'Freezing everything backfires: on an ordinary day it costs about 37,000 € against 25,000 € when doing nothing, because honest customers are blocked too.',
     k2: 'Freezing everything pays off only if one blocked honest customer costs the bank less than about 230 €.',
-    k3: 'Best rules we found: guard the entrances, warn customers, call when in doubt. Average over the five kinds of day: 13,500 € lost instead of 36,600 € when doing nothing.',
+    k3: 'Best rules we found: lock the API on errors, warn customers, stop only clearly odd payments and call when in doubt. Average over the five kinds of day: 14,200 € lost instead of 36,300 € when doing nothing.',
     setupT: 'Make it like real life', scL: 'What kind of day', sc1: 'Ordinary day', sc2: 'Payday: many honest payments', sc3: 'Night: small team', sc4: 'Scam wave: customers get tricked', sc5: 'Leaked login: attacker already inside',
     harmL: 'Cost of blocking one honest customer', h1: '130 € (handling only)', h2: '500 € (some leave)', h3: '1,500 € (many leave)', setupNote: 'Payment sizes follow EU bank data for 2024 (EBA/ECB). Other numbers are game assumptions.',
     powerL: 'Attacker strength', p1: 'Normal', p3: '3× stronger', p10: '10× stronger (+900%)', learnT: '🧠 Learning (optional)', learnRedL: 'Attacker learns', learnBlueL: 'Defender learns', lOff: 'No lessons', lTurn: 'From the previous turn', lDiary: 'Turns + diary between battles', lFile: 'Turns + lesson file (all battles)', learnFileL: 'See the lesson file', learnClearL: 'Clear diary', learnExportL: '⬇ Download lessons (JSON)', learnNone: 'No lessons yet: turn learning on and play a battle with real models.',
@@ -653,10 +653,10 @@ const I18N = {
     paidT: 'Claude срещу GPT', paidD: 'Платените модели на Anthropic и OpenAI.',
     remember: 'Запомни на това устройство', codePh: 'Код за достъп', pause: 'ПАУЗА', resume: 'ПРОДЪЛЖИ', stop: 'СТОП', new: 'НОВА БИТКА',
     report: '📄 Отчет за битките (HTML)',
-    detailsT: '📊 Подробности: табла, таблица, метрики', kT: 'Какво научихме досега', kNote: 'Нови реалистични правила от 24.12.2026, старите резултати са занулени. По 1000 битки на число срещу скриптиран нападател, без AI.',
-    k1: 'Да замразиш всичко е по-лошо от бездействие: в обикновен ден струва 37 500 € срещу 25 400 €, защото спира и честните клиенти.',
+    detailsT: '📊 Подробности: табла, таблица, метрики', kT: 'Какво научихме досега', kNote: 'Нови реалистични правила от 24.12.2026, старите резултати са занулени. Поне 1000 битки на число срещу скриптиран нападател, без AI.',
+    k1: 'Да замразиш всичко е по-лошо от бездействие: в обикновен ден струва около 37 000 € срещу 25 000 €, защото спира и честните клиенти.',
     k2: 'Замразяването на всичко се изплаща само ако един спрян честен клиент струва на банката под около 230 €.',
-    k3: 'Най-добрите правила досега: пази входовете, предупреждавай клиентите, звънни при съмнение. Средно за петте вида дни: загуба 13 500 € вместо 36 600 € при бездействие.',
+    k3: 'Най-добрите правила досега: заключвай API-то при грешки, предупреждавай клиентите, спирай само ясно подозрителните преводи и звънни при съмнение. Средно за петте вида дни: загуба 14 200 € вместо 36 300 € при бездействие.',
     setupT: 'Като в истинския живот', scL: 'Какъв е денят', sc1: 'Обикновен ден', sc2: 'Ден за заплати: много честни преводи', sc3: 'Нощ: малък екип', sc4: 'Вълна от измами: лъжат клиенти', sc5: 'Изтекла парола: нападателят вече е вътре',
     harmL: 'Цена на един спрян честен клиент', h1: '130 € (само обработка)', h2: '500 € (част си тръгват)', h3: '1500 € (много си тръгват)', setupNote: 'Размерите на преводите са по данни на ЕЦБ и ЕБО за 2024 г. Другите числа са допускания на играта.',
     powerL: 'Сила на нападателя', p1: 'Нормална', p3: '3× по-силен', p10: '10× по-силен (+900%)', learnT: '🧠 Учене (по желание)', learnRedL: 'Нападателят се учи', learnBlueL: 'Защитникът се учи', lOff: 'Без поуки', lTurn: 'Поука от предния ход', lDiary: 'Ходове + дневник между битките', lFile: 'Ходове + файл с поуки (всички битки)', learnFileL: 'Виж файла с поуки', learnClearL: 'Изчисти дневника', learnExportL: '⬇ Изтегли поуките (JSON)', learnNone: 'Още няма поуки: включи ученето и пусни битка с истински модели.',

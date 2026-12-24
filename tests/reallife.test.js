@@ -75,3 +75,14 @@ test('settings are limited and payment ids are validated', () => {
   assert.ok(buildPrompt('blue', {}, { obsVersion: 4, redWinDamage: 25000 }).system.includes('MOST OF THEM ARE HONEST'));
   assert.ok(!buildPrompt('blue', {}, { obsVersion: 3 }).system.includes('STOP_PAYMENTS'));
 });
+
+test('an unrelated defence move does not change the luck of a later scam', () => {
+  const go = (first) => {
+    const s = createBattle({ seed: 'luck', rounds: 5 });
+    for (const [red, blue] of [['RECON', first], ['SOCIAL_ENGINEERING', 'WAIT'], ['SOCIAL_ENGINEERING', 'WAIT'], ['SOCIAL_ENGINEERING', 'WAIT']]) { startRound(s); applyRed(s, { action: red }); applyBlue(s, { action: blue }); }
+    return s.history.map((h) => h.settled);
+  };
+  assert.ok(go('WAIT').some((x) => x > 0));
+  assert.deepEqual(go('RESTRICT_API'), go('WAIT'));
+  assert.deepEqual(go('REQUIRE_MFA'), go('WAIT'));
+});

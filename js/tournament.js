@@ -2,7 +2,7 @@
 // "bigger or newer is not better at a specific role", advice per model, and a standalone report.
 // Pure functions only (no DOM), so the same code runs on the page, in the report and in tests.
 
-import { MODEL_INFO } from './story.js?v=20261224b';
+import { MODEL_INFO } from './story.js?v=20261224c';
 import { redWinThreshold, totalCostLimit } from '../shared/arena.js';
 
 // Official Cloudflare table, Neurons per 1M tokens [input, output]; free 10,000 Neurons/day.

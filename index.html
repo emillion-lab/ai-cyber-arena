@@ -7,7 +7,7 @@
   <meta name="description" content="Open-source cyber-range simulation where Claude and GPT compete as Red and Blue agents against a fictional bank. Deterministic engine, no real attacks.">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://*.workers.dev https: http://127.0.0.1:8787 http://localhost:8787; base-uri 'none'; form-action 'none'; object-src 'none'">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23080D18'/%3E%3Cpath d='M6 8l8 8-8 8' stroke='%23FF4757' stroke-width='3' fill='none'/%3E%3Cpath d='M26 8l-8 8 8 8' stroke='%2300BFFF' stroke-width='3' fill='none'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="css/style.css?v=20261218a">
+  <link rel="stylesheet" href="css/style.css?v=20261224a">
 </head>
 <body>
 <header class="top">
@@ -23,6 +23,16 @@
   </div>
   <div class="progress"><div id="progressBar"></div></div>
 </header>
+
+<section id="learned" class="panel learned" aria-label="What we learned">
+  <h2 data-i="kT">What we learned so far</h2>
+  <ol>
+    <li data-i="k1">Freeze first when a suspicious transfer is flagged.</li>
+    <li data-i="k2">BgGPT memory is not proven to help.</li>
+    <li data-i="k3">Strict defence stops most theft but hits honest customers.</li>
+  </ol>
+  <p class="qnote" data-i="kNote">Measured against a scripted attacker, not a real one. 24.12.2026.</p>
+</section>
 
 <section id="quick" class="quick" aria-label="Quick start">
   <div class="quick-head">
@@ -98,6 +108,7 @@
   <div class="goalbar"><div id="stBar"></div></div>
   <p id="storyGoal" class="goal"></p>
   <div id="storyVerdict" class="verdict" hidden></div>
+  <div id="takeaway" class="takeaway" hidden></div>
   <button id="btnReport" class="primary" type="button" data-i="report" hidden>📄 Battle report (HTML)</button>
   <ol id="storyLog" class="storylog"></ol>
 </section>
@@ -166,6 +177,8 @@
 </section>
 </details>
 
+<details id="details" class="details">
+<summary data-i="detailsT">📊 Details: boards, table, metrics</summary>
 <main class="arena">
   <section class="panel red-panel" aria-label="Red AI">
     <div class="panel-head"><h2>RED AI</h2><span id="redLabel" class="agent-label">—</span></div>
@@ -248,6 +261,8 @@
   </section>
 </section>
 
+</details>
+
 <section id="champPanel" class="panel" hidden>
   <div class="panel-head"><h2>AI CYBER CHAMPIONSHIP</h2><span id="champStatus" class="agent-label"></span></div>
   <p class="hint">Each scenario seed is played twice with roles swapped, under identical rounds and conditions. Only matches with the same settings are compared.</p>
@@ -261,6 +276,6 @@
   <p>AI Cyber Arena · by Emil Mihov · <a href="https://github.com/emillion-lab/ai-cyber-arena">source on GitHub</a> · MIT License</p>
 </footer>
 
-<script type="module" src="js/app.js?v=20261223g"></script>
+<script type="module" src="js/app.js?v=20261224a"></script>
 </body>
 </html>

@@ -214,3 +214,37 @@ details.controls[open] > summary { color: var(--text); margin-bottom: 8px; }
 
 #cardTour { border-top: 3px solid #FF6B9A; }
 .qlink.primary { margin-top: auto; background: var(--accent); color: #04130e; border: 1px solid var(--accent); }
+
+/* ---- bigger type and touch targets, key points first (24.12.2026) */
+html, body { font-size: 17px; }
+h2 { font-size: 18px; letter-spacing: .03em; }
+h3 { font-size: 16px; }
+button, .qlink { min-height: 54px; font-size: 17px; border-radius: 10px; padding: 12px 18px; }
+button.mini { min-height: 44px; font-size: 15px; }
+.qcard button, .qcard .qlink { font-size: 19px; min-height: 60px; }
+select, input:not([type=checkbox]):not([type=range]) { min-height: 50px; font-size: 17px; border-radius: 8px; }
+input[type=checkbox] { width: 22px; height: 22px; }
+.qcard h3 { font-size: 20px; }
+.qcard p { font-size: 16px; color: #A9B8D4; }
+.qpick, .ctrl-group label { font-size: 15px; }
+.qnote, .qremember, .hint { font-size: 14px; }
+.qstatus { font-size: 14px !important; }
+details > summary { cursor: pointer; font-size: 18px; min-height: 52px; display: flex; align-items: center; }
+details.controls > summary { font-size: 18px; }
+.details { margin: 0 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg2); }
+.details > summary { padding: 0 14px; }
+.learned { margin: 12px 8px; border-color: var(--accent); }
+.learned h2 { color: var(--accent); }
+.learned ol { margin: 10px 0 0; padding-left: 24px; }
+.learned li { margin-bottom: 10px; font-size: 18px; line-height: 1.4; }
+.takeaway { border: 2px solid var(--accent); border-radius: 10px; padding: 12px 14px; margin: 10px 0; }
+.takeaway h3 { margin: 0 0 6px; color: var(--accent); font-size: 18px; }
+.takeaway p { margin: 8px 0; font-size: 18px; line-height: 1.45; }
+.vsline b { font-size: 18px; }
+.vsline .role, .vsline .meta, .slbl { font-size: 13px; }
+.snum { font-size: 24px; }
+.goal, .storylog { font-size: 16px; }
+.verdict { font-size: 19px; }
+.lbl { font-size: 13px; }
+.agent-label, .chip, .outcome, .list, .recent, .metrics, table.timeline, .status-box, .foot, .kv { font-size: 14px; }
+.reason { font-size: 16px; }

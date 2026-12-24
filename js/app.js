@@ -1,10 +1,10 @@
 // AI Cyber Arena — browser controller.
 import { replay, actionLog, historyToCSV, fingerprint, ENGINE_VERSION, ROUND_OPTIONS } from '../shared/arena.js';
 import { cleanLearning, cleanDiary, diaryEntries, collectLessons } from '../shared/learning.js';
-import { LocalRunner, RemoteRunner, ArenaAPI, label, explain } from './api.js?v=20261223g';
-import { renderSnapshot, renderEmpty, setNotice, renderChampionship } from './ui.js?v=20261223g';
-import { renderStory, agentName, agentMeta } from './story.js?v=20261223g';
-import { addToHistory, selectBattles, renderReport } from './report.js?v=20261223g';
+import { LocalRunner, RemoteRunner, ArenaAPI, label, explain } from './api.js?v=20261224a';
+import { renderSnapshot, renderEmpty, setNotice, renderChampionship } from './ui.js?v=20261224a';
+import { renderStory, agentName, agentMeta, attackWords } from './story.js?v=20261224a';
+import { addToHistory, selectBattles, renderReport, lessons } from './report.js?v=20261224a';
 
 const $ = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -236,10 +236,40 @@ function show(snap, newRound) {
   app.snap = snap;
   renderSnapshot(snap, { newRound });
   renderStory(snap, lang);
+  renderTakeaway(snap);
   if (['finished', 'stopped'].includes(snap.status)) { remember(snap); keepDiary(snap); }
   updateReportButton();
   updateBadge();
   if (snap.notice) setNotice(snap.notice);
+}
+
+const TAKE = {
+  bg: { head: 'Важното от тази битка', first: 'Първите пари изтекоха в рунд {r}: нападателят {a}. {al}', al1: 'Защитата имаше тревога.', al0: 'Защитата не получи тревога.', if: 'Ако в рунд {r} защитникът {n} (вместо да {o}), щяха да изтекат {s} вместо {t}.', none: 'Нищо не беше откраднато.', fp: 'Фалшиви тревоги (пречка за честни клиенти): {n}.', did: { ISOLATE_ACCOUNT: 'беше изолирал пробитите сметки', BLOCK_SESSION: 'беше блокирал сесията', REQUIRE_MFA: 'беше пуснал двуфакторен вход', FREEZE_TRANSACTION: 'беше замразил преводите' }, would: { MONITOR: 'наблюдава', INVESTIGATE: 'разследва', RATE_LIMIT: 'ограничава заявките', BLOCK_SESSION: 'блокира сесия', REQUIRE_MFA: 'пуска двуфакторен вход', RESTRICT_API: 'заключва API-то', FREEZE_TRANSACTION: 'замразява преводи', ISOLATE_ACCOUNT: 'изолира сметки', UPDATE_DETECTION_RULE: 'добавя правило', WAIT: 'чака' } },
+  en: { head: 'What matters from this battle', first: 'Money first got out in round {r}: the attacker {a}. {al}', al1: 'The defence had an alert.', al0: 'The defence got no alert.', if: 'Had the defender {n} in round {r} (instead of: {o}), {s} would have been lost instead of {t}.', none: 'Nothing was stolen.', fp: 'False alarms (honest customers hit): {n}.', did: { ISOLATE_ACCOUNT: 'isolated the hacked accounts', BLOCK_SESSION: 'blocked the session', REQUIRE_MFA: 'turned on two-factor login', FREEZE_TRANSACTION: 'frozen the transfers' }, would: {} },
+};
+const money = (n) => `${Math.round(n).toLocaleString('de-DE')} €`;
+
+function renderTakeaway(snap) {
+  const box = $('takeaway');
+  const v = snap && snap.view;
+  box.hidden = !(v && v.finished);
+  if (box.hidden) return;
+  const T = TAKE[lang] || TAKE.en;
+  const fill = (s, o) => s.replace(/\{(\w+)\}/g, (_, k) => o[k]);
+  const info = lessons(snap);
+  const lines = [];
+  if (!info.stolen) lines.push(T.none);
+  else {
+    const last = info.path[info.path.length - 1];
+    if (last) lines.push(fill(T.first, { r: last.round, a: attackWords(last.attack, lang), al: last.defenderAlerted ? T.al1 : T.al0 }));
+    const w = info.whatIf[0];
+    if (w) lines.push(fill(T.if, { r: w.round, n: T.did[w.action], o: T.would[w.instead] || w.instead, s: money(w.stolen), t: money(info.stolen) }));
+  }
+  const fp = v.history.filter((r) => r.blue.falsePositive).length;
+  if (fp) lines.push(fill(T.fp, { n: fp }));
+  const title = document.createElement('h3');
+  title.textContent = T.head;
+  box.replaceChildren(title, ...lines.map((x) => { const p = document.createElement('p'); p.textContent = x; return p; }));
 }
 
 async function startBattle(override) {
@@ -251,6 +281,7 @@ async function startBattle(override) {
     show(await app.runner.start(), false);
     if (!app.runner.local) saveBattle(cfg);
     app.status = 'running';
+    $('story').scrollIntoView({ behavior: 'smooth', block: 'start' });
     if (isReal(cfg)) setNotice('Battle running — each round waits for both models.', true);
     updateButtons();
     loop();
@@ -590,6 +621,10 @@ const I18N = {
     paidT: 'Claude vs GPT', paidD: 'The paid models from Anthropic and OpenAI.',
     remember: 'Remember on this device', codePh: 'Access code', pause: 'PAUSE', resume: 'RESUME', stop: 'STOP', new: 'NEW BATTLE',
     report: '📄 Battle report (HTML)',
+    detailsT: '📊 Details: boards, table, metrics', kT: 'What we learned so far', kNote: 'Measured against a scripted attacker, not a real one. 24.12.2026.',
+    k1: 'Freeze first when a suspicious transfer is flagged: 27–42% less stolen (1000 battles per setting).',
+    k2: 'BgGPT memory is not proven to help: it looked useful against a 3× attacker, not against 10× (64 battles).',
+    k3: 'Very strict rules cut theft by over 80%, but cause about 6 false alarms per battle for honest customers.',
     powerL: 'Attacker strength', p1: 'Normal', p3: '3× stronger', p10: '10× stronger (+900%)', learnT: '🧠 Learning (optional)', learnRedL: 'Attacker learns', learnBlueL: 'Defender learns', lOff: 'No lessons', lTurn: 'From the previous turn', lDiary: 'Turns + diary between battles', lFile: 'Turns + lesson file (all battles)', learnFileL: 'See the lesson file', learnClearL: 'Clear diary', learnExportL: '⬇ Download lessons (JSON)', learnNone: 'No lessons yet: turn learning on and play a battle with real models.',
     learnNote: 'Models do not retrain: they re-read their own short notes. Scripted demo bots do not learn. Notes in the diary:',
     advanced: '⚙ Advanced settings', needCode: 'Claude vs GPT costs money: enter the access code once, then press Start.', bgNeedCode: 'BgGPT runs on the owner\'s INSAIT key: enter the access code once, then press Start.', wrongCode: 'Access code is wrong.', freeLimit: 'Free AI limit for today is used up. Try again tomorrow — Demo still works.',
@@ -611,6 +646,10 @@ const I18N = {
     paidT: 'Claude срещу GPT', paidD: 'Платените модели на Anthropic и OpenAI.',
     remember: 'Запомни на това устройство', codePh: 'Код за достъп', pause: 'ПАУЗА', resume: 'ПРОДЪЛЖИ', stop: 'СТОП', new: 'НОВА БИТКА',
     report: '📄 Отчет за битките (HTML)',
+    detailsT: '📊 Подробности: табла, таблица, метрики', kT: 'Какво научихме досега', kNote: 'Мерено срещу скриптиран нападател, не срещу истински. 24.12.2026.',
+    k1: 'При сигнал за подозрителен превод първо замразявай: 27–42% по-малко откраднато (1000 битки на настройка).',
+    k2: 'Не е доказано, че паметта помага на BgGPT: изглежда полезна срещу 3× нападател, но не и срещу 10× (64 битки).',
+    k3: 'Много строгите правила спират над 80% от кражбите, но дават около 6 фалшиви тревоги на битка и пречат на честни клиенти.',
     powerL: 'Сила на нападателя', p1: 'Нормална', p3: '3× по-силен', p10: '10× по-силен (+900%)', learnT: '🧠 Учене (по желание)', learnRedL: 'Нападателят се учи', learnBlueL: 'Защитникът се учи', lOff: 'Без поуки', lTurn: 'Поука от предния ход', lDiary: 'Ходове + дневник между битките', lFile: 'Ходове + файл с поуки (всички битки)', learnFileL: 'Виж файла с поуки', learnClearL: 'Изчисти дневника', learnExportL: '⬇ Изтегли поуките (JSON)', learnNone: 'Още няма поуки: включи ученето и пусни битка с истински модели.',
     learnNote: 'Моделите не се дообучават: препрочитат свои кратки бележки. Демо ботовете не се учат. Бележки в дневника:',
     advanced: '⚙ Разширени настройки', needCode: 'Claude срещу GPT струва пари: въведи кода веднъж и натисни Старт.', bgNeedCode: 'BgGPT работи с ключа на собственика към INSAIT: въведи кода за достъп веднъж и натисни Старт.', wrongCode: 'Грешен код за достъп.', freeLimit: 'Безплатният AI лимит за днес е изчерпан. Опитай утре — Демото работи.',
@@ -631,6 +670,7 @@ function applyLang() {
   $('qLang').textContent = lang === 'bg' ? 'EN' : 'BG';
   fillFreePickers();
   renderStory(app.snap && app.snap.view ? app.snap : { config: readConfig(), view: null }, lang);
+  renderTakeaway(app.snap);
   refreshCards();
 }
 

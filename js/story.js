@@ -1,7 +1,7 @@
 // Plain-language view of a battle: who fights whom, the money, one sentence per round, verdict.
 // Everything is computed from engine data already on screen; text goes in via textContent only.
 
-import { h } from './ui.js?v=20261223g';
+import { h } from './ui.js?v=20261224a';
 
 const $ = (id) => document.getElementById(id);
 const eur = (n) => `${Math.round(Number(n) || 0).toLocaleString('de-DE')} €`;
@@ -92,6 +92,8 @@ export function upset(cfg, winner) {
   return null;
 }
 const fill = (s, o) => s.replace(/\{(\w+)\}/g, (_, k) => (o[k] == null ? '' : o[k]));
+
+export const attackWords = (action, lang = 'en') => (TXT[lang] || TXT.en).red[action] || action;
 
 export function roundSentence(r, T) {
   const redMove = T.red[r.red.action] || r.red.action;

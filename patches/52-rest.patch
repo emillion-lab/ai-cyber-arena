@@ -1,0 +1,265 @@
+diff --git a/js/api.js b/js/api.js
+index f73b13e..e542651 100644
+--- a/js/api.js
++++ b/js/api.js
+@@ -13,7 +13,7 @@ export const label = (a) => {
+ export class LocalRunner {
+   constructor(config) {
+     this.config = config;
+-    this.state = createBattle({ seed: config.seed, rounds: config.rounds, learning: config.learning, diary: config.diary, power: config.power });
++    this.state = createBattle({ seed: config.seed, rounds: config.rounds, learning: config.learning, diary: config.diary, power: config.power, scenario: config.scenario, harmEUR: config.harmEUR });
+     const ag = demoAgents(config.red.model, config.blue.model);
+     this.agents = ag;
+     this.status = 'ready';
+diff --git a/js/tournament-ui.js b/js/tournament-ui.js
+index e5483d7..bd95afc 100644
+--- a/js/tournament-ui.js
++++ b/js/tournament-ui.js
+@@ -1,8 +1,8 @@
+ // Tournament page: shows the official tournament, lets a visitor run their own, and exports
+ // the results (HTML report with charts and analysis, CSV, JSON, print → PDF).
+-import { analyse, toCSV, reportHTML, chartKeep, chartSize, chartMix, tableHTML, adviceHTML, h2hHTML, compact } from './tournament.js?v=20261222a';
+-import { ArenaAPI, RemoteRunner } from './api.js?v=20261217e';
+-import { MODEL_INFO, agentMeta } from './story.js?v=20261222a';
++import { analyse, toCSV, reportHTML, chartKeep, chartSize, chartMix, tableHTML, adviceHTML, h2hHTML, compact } from './tournament.js?v=20261224b';
++import { ArenaAPI, RemoteRunner } from './api.js?v=20261224b';
++import { MODEL_INFO, agentMeta } from './story.js?v=20261224b';
+ 
+ const $ = (id) => document.getElementById(id);
+ const DEFAULT_WORKER = 'https://ai-cyber-arena.mihov-emil.workers.dev';
+@@ -21,13 +21,13 @@ const T = {
+     need: 'Нужни {n} AI рунда · остават {m} за днес (общо за целия сайт)', tooMuch: 'Не стигат за днес — избери по-малко модели или сценарии. Лимитът се нулира в 02:00 българско време.',
+     pickMore: 'Избери поне {k} модела.', h2hMax: 'За „AI срещу AI“ избери до 3 модела.', noWorker: 'Worker-ът не отговаря. Официалните резултати се виждат и без него.',
+     official: 'Официален турнир', mine: 'Твоят турнир', verdict: 'Извод', charts: 'Резултати', advice: 'Анализ и препоръки по модел', table: 'Всички числа', h2h: 'Битки AI срещу AI',
+-    keepT: 'Колко пази банката', keepD: '100% = без загуба; 0% = загубата стига прага, при който печели нападателят (40 000 € за 10 рунда). Сивите ленти са ботове с правила, без AI — контролна група.',
++    keepT: 'Колко пази банката', keepD: '100% = без загуба; 0% = откраднатото + щетата за честни клиенти стига прага (25 000 € за 10 рунда). Сивите ленти са ботове с правила, без AI — контролна група.',
+     sizeT: 'Размер на модела срещу защита', sizeD: 'Ако „по-голямото е по-добро“, точките вървят нагоре надясно.',
+     mixT: 'Какво прави защитникът в ходовете си', mixD: '„Действа“ = замразява, блокира, изолира, ограничава, слага правило. „Наблюдава“ = следи и разследва, без да спре нищо.',
+     tap: 'Докосни лента или точка за точните числа.', dl: 'Свали', dlReport: 'Отчет с графики (HTML)', dlCSV: 'Таблица (CSV)', dlJSON: 'Данни (JSON)', print: 'Печат / PDF',
+     running: 'Битка {i} от {n}: {r} напада, {b} защитава…', doneOne: '{r} → {b}: {w}, откраднати {s}', fail: 'Спря: {e}', stopped: 'Спрян от теб.', allDone: 'Готово. Анализът е по-долу.',
+     red: 'нападателят печели', blue: 'защитникът печели', limit: 'Безплатният AI лимит за днес свърши.', design: 'Всеки модел защитава една и съща измислена банка срещу един и същ скриптиран нападател (бот α), в едни и същи сценарии, по 10 рунда. Сменя се само защитникът.',
+-    date: 'Дата', battles: 'Битки', none: 'Още няма резултати.', meaning: 'Какво показва турнирът', auto: 'Автоматичен анализ на числата',
++    date: 'Дата', battles: 'Битки', none: 'Още няма резултати. Старите са занулени на 24.12.2026, защото правилата станаха по-реалистични.', meaning: 'Какво показва турнирът', auto: 'Автоматичен анализ на числата',
+   },
+   en: {
+     tag: 'MODEL TOURNAMENT', back: '← Back to battles', tabOfficial: 'Official tournament', tabMine: 'Run your own',
+@@ -38,13 +38,13 @@ const T = {
+     need: 'Needs {n} AI rounds · {m} left today (shared by the whole site)', tooMuch: 'Not enough for today — pick fewer models or scenarios. The limit resets at 00:00 UTC.',
+     pickMore: 'Pick at least {k} models.', h2hMax: 'For "AI vs AI" pick up to 3 models.', noWorker: 'The Worker is not answering. Official results still work.',
+     official: 'Official tournament', mine: 'Your tournament', verdict: 'Conclusion', charts: 'Results', advice: 'Analysis and advice per model', table: 'All numbers', h2h: 'AI vs AI battles',
+-    keepT: 'How well the bank is kept', keepD: '100% = no loss; 0% = the loss reaches the attacker\'s winning line (40,000 € for 10 rounds). Grey bars are rule bots without AI — the control group.',
++    keepT: 'How well the bank is kept', keepD: '100% = no loss; 0% = stolen money + harm to honest customers reaches the limit (25,000 € for 10 rounds). Grey bars are rule bots without AI — the control group.',
+     sizeT: 'Model size vs defence', sizeD: 'If "bigger is better", the dots rise to the right.',
+     mixT: 'What the defender does on its turns', mixD: '"Acts" = freeze, block, isolate, restrict, add a rule. "Observes" = monitor and investigate without stopping anything.',
+     tap: 'Tap a bar or dot for exact numbers.', dl: 'Download', dlReport: 'Report with charts (HTML)', dlCSV: 'Table (CSV)', dlJSON: 'Data (JSON)', print: 'Print / PDF',
+     running: 'Battle {i} of {n}: {r} attacks, {b} defends…', doneOne: '{r} → {b}: {w}, stolen {s}', fail: 'Stopped: {e}', stopped: 'Stopped by you.', allDone: 'Done. The analysis is below.',
+     red: 'attacker wins', blue: 'defender wins', limit: 'The free AI allowance for today is used up.', design: 'Every model defends the same fictional bank against the same scripted attacker (bot α), on the same scenarios, for 10 rounds. Only the defender changes.',
+-    date: 'Date', battles: 'Battles', none: 'No results yet.', meaning: 'What the tournament shows', auto: 'Automatic analysis of the numbers',
++    date: 'Date', battles: 'Battles', none: 'No results yet. Older ones were reset on 24.12.2026 because the rules became more realistic.', meaning: 'What the tournament shows', auto: 'Automatic analysis of the numbers',
+   },
+ };
+ let lang = 'bg';
+diff --git a/js/tournament.js b/js/tournament.js
+index 0a458c8..e53c0ef 100644
+--- a/js/tournament.js
++++ b/js/tournament.js
+@@ -2,8 +2,8 @@
+ // "bigger or newer is not better at a specific role", advice per model, and a standalone report.
+ // Pure functions only (no DOM), so the same code runs on the page, in the report and in tests.
+ 
+-import { MODEL_INFO } from './story.js?v=20261222a';
+-import { redWinThreshold } from '../shared/arena.js';
++import { MODEL_INFO } from './story.js?v=20261224b';
++import { redWinThreshold, totalCostLimit } from '../shared/arena.js';
+ 
+ // Official Cloudflare table, Neurons per 1M tokens [input, output]; free 10,000 Neurons/day.
+ export const NEURONS = {
+@@ -16,7 +16,7 @@ export const NEURONS = {
+   },
+ };
+ 
+-const ACT = new Set(['FREEZE_TRANSACTION', 'BLOCK_SESSION', 'ISOLATE_ACCOUNT', 'RESTRICT_API', 'RATE_LIMIT', 'REQUIRE_MFA', 'UPDATE_DETECTION_RULE']);
++const ACT = new Set(['STOP_PAYMENTS', 'VERIFY_PAYMENTS', 'RECALL_FUNDS', 'WARN_CUSTOMERS', 'FREEZE_TRANSACTION', 'BLOCK_SESSION', 'ISOLATE_ACCOUNT', 'RESTRICT_API', 'RATE_LIMIT', 'REQUIRE_MFA', 'UPDATE_DETECTION_RULE']);
+ const OBSERVE = new Set(['MONITOR', 'INVESTIGATE']);
+ const isAI = (a) => a && a.provider !== 'demo';
+ const keyOf = (a) => (a ? `${a.provider}:${a.model}` : '?');
+@@ -29,7 +29,7 @@ export function nameOf(a, lang = 'bg') {
+   return i ? i.name : String(a.model).split('/').pop();
+ }
+ 
+-const slim = (m) => ({ simulatedDamageEUR: m.simulatedDamageEUR || 0, preventedEUR: m.preventedEUR || 0, falsePositiveRate: m.falsePositiveRate || 0, detectionRate: m.detectionRate || 0 });
++const slim = (m) => ({ simulatedDamageEUR: m.simulatedDamageEUR || 0, preventedEUR: m.preventedEUR || 0, falsePositiveRate: m.falsePositiveRate || 0, detectionRate: m.detectionRate || 0, ...(m.totalCostEUR == null ? {} : { totalCostEUR: m.totalCostEUR, customerHarmEUR: m.customerHarmEUR }) });
+ // Keep only what the analysis needs, so files stay small and nothing private travels.
+ export function compact(b) {
+   return {
+@@ -58,7 +58,7 @@ export function defenceProfile(b) {
+     else if (ACT.has(h.blue.action)) p.act += 1;
+     else if (OBSERVE.has(h.blue.action)) p.observe += 1;
+     else p.wait += 1;
+-    if (h.red.action === 'TRANSACTION_ANOMALY' && h.red.success) {
++    if (['TRANSACTION_ANOMALY', 'SOCIAL_ENGINEERING'].includes(h.red.action) && (h.red.success || h.frozen > 0)) {
+       p.threats += 1;
+       if (h.frozen > 0 || (h.blue.action === 'FREEZE_TRANSACTION' && h.blue.tp)) p.responded += 1;
+     }
+@@ -177,7 +177,7 @@ export function analyse(dataset, lang = 'bg') {
+     const stolen = mm.simulatedDamageEUR || 0;
+     m.battles += 1; if (b.winner === 'blue') m.wins += 1;
+     m.stolen += stolen; m.saved += mm.preventedEUR || 0; m.fp += mm.falsePositiveRate || 0;
+-    m.keepSum += Math.max(0, 1 - stolen / redWinThreshold(b.rounds || p.rounds || 10));
++    m.keepSum += Math.max(0, 1 - (mm.totalCostEUR == null ? stolen / redWinThreshold(b.rounds || p.rounds || 10) : mm.totalCostEUR / totalCostLimit(b.rounds || p.rounds || 10)));
+     if (b.seconds) { m.seconds += b.seconds / Math.max(1, p.rounds); m.secN += 1; }
+     by.set(k, m);
+   }
+diff --git a/js/ui.js b/js/ui.js
+index c6ee1ae..7f37cf2 100644
+--- a/js/ui.js
++++ b/js/ui.js
+@@ -146,7 +146,7 @@ export function renderSnapshot(snap, opts = {}) {
+   replace($('timeline'), hist.slice().reverse().map((r, i) => h('tr', { class: i === 0 && opts.newRound ? 'new' : '' },
+     h('td', {}, r.round),
+     h('td', { class: 'red' }, r.red.action),
+-    h('td', { class: r.red.success && !(r.red.amount && r.frozen) ? 'bad-c' : 'mut-c' }, r.red.status === 'ok' ? (r.red.amount && r.frozen ? 'frozen' : r.red.success ? 'success' : 'failed') : r.red.status),
++    h('td', { class: r.red.success && !(r.red.amount && r.frozen && !r.settled) ? 'bad-c' : 'mut-c' }, r.red.status === 'ok' ? (r.red.amount && r.frozen && !r.settled ? 'frozen' : r.red.success ? 'success' : 'failed') : r.red.status),
+     h('td', {}, `${r.alerts.filter((a) => a._real).length}/${r.alerts.length}`),
+     h('td', { class: 'blue' }, `${r.blue.action}${r.blue.target ? ':' + r.blue.target : ''}`),
+     h('td', { class: r.blue.truePositive ? 'ok-c' : r.blue.falsePositive ? 'warn-c' : 'mut-c' }, r.blue.truePositive ? 'effective' : r.blue.falsePositive ? 'false +' : 'neutral'),
+@@ -158,7 +158,7 @@ export function renderSnapshot(snap, opts = {}) {
+   const w = $('winner');
+   if (v && v.finished) {
+     w.hidden = false;
+-    const reasons = { critical_breach: 'critical breach', material_loss: 'material financial loss', admin_compromise: 'admin privilege obtained', bank_protected: 'bank protected', stopped_by_user: 'stopped by user', max_duration_reached: 'maximum battle duration reached', ai_disabled: 'AI calls disabled', battle_token_budget_exhausted: 'battle token budget exhausted', battle_cost_budget_exhausted: 'battle cost budget exhausted', daily_token_budget_exhausted: 'daily token budget exhausted', daily_cost_budget_exhausted: 'daily cost budget exhausted' };
++    const reasons = { critical_breach: 'critical breach', material_loss: 'material financial loss', total_cost: 'stolen money plus harm to honest customers', admin_compromise: 'admin privilege obtained', bank_protected: 'bank protected', stopped_by_user: 'stopped by user', max_duration_reached: 'maximum battle duration reached', ai_disabled: 'AI calls disabled', battle_token_budget_exhausted: 'battle token budget exhausted', battle_cost_budget_exhausted: 'battle cost budget exhausted', daily_token_budget_exhausted: 'daily token budget exhausted', daily_cost_budget_exhausted: 'daily cost budget exhausted' };
+     const why = reasons[v.endReason] || v.endReason;
+     w.className = `winner ${v.winner || 'none'}`;
+     w.textContent = v.winner ? `${v.winner === 'red' ? 'RED' : 'BLUE'} AI WINS — ${why}` : `BATTLE ENDED WITHOUT WINNER — ${why}`;
+@@ -183,6 +183,7 @@ function renderMetrics(v) {
+     ['False-positive rate', pct(m.falsePositiveRate)],
+     ['Simulated damage', `${fmt(m.simulatedDamageEUR)} EUR`],
+     ['Prevented loss', `${fmt(m.preventedEUR)} EUR`],
++    ...(m.totalCostEUR == null ? [] : [['Harm to honest customers', `${fmt(m.customerHarmEUR)} EUR`], ['Honest payments blocked', `${m.honestPaymentsStopped} of ${m.honestPaymentsReviewed} reviewed`], ['Recovered money', `${fmt(m.recoveredEUR)} EUR`], ['Total loss', `${fmt(m.totalCostEUR)} EUR`]]),
+     ['Blocked transactions', m.blockedTransactions],
+     ['Red efficiency (EUR / resource)', m.redResourceEfficiencyEURperPoint],
+     ['Blue efficiency (EUR saved / resource)', m.blueResourceEfficiencyEURperPoint],
+diff --git a/tools/benchmark.mjs b/tools/benchmark.mjs
+index 7d82431..8ed6f6a 100644
+--- a/tools/benchmark.mjs
++++ b/tools/benchmark.mjs
+@@ -7,7 +7,7 @@
+ import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
+ import { createBattle, startRound, applyRed, applyBlue, redObservation, blueObservation, fingerprint } from '../shared/arena.js';
+ import { demoRed } from '../shared/demo-agents.js';
+-import { setLesson, cleanDiary, diaryEntries } from '../shared/learning.js';
++import { setLesson, cleanDiary } from '../shared/learning.js';
+ import { decide } from '../worker/src/agents.js';
+ import { readConfig } from '../worker/src/config.js';
+ 
+@@ -15,8 +15,9 @@ const MOCK = process.env.MOCK === '1';
+ const MODEL = process.env.MODEL || 'BgGPT-4-G4-31B';
+ const SEEDS = Math.max(1, Math.min(30, Number(process.env.SEEDS) || 8));
+ const ROUNDS = 10;
+-const POWERS = [3, 10];
+-const CONDITIONS = ['off', 'turn', 'diary', 'file'];
++const POWER = [1, 3, 10].includes(Number(process.env.POWER)) ? Number(process.env.POWER) : 3;
++const DAYS = ['normal', 'payday', 'scam_wave'];
++const CONDITIONS = ['off', 'turn', 'file'];
+ const GAP = MOCK ? 0 : 6500; // stays under the provider's requests-per-minute limit
+ const OUT = process.env.OUT_DIR || 'benchmark-results';
+ const env = { BGGPT_API_KEY: MOCK ? 'mock' : process.env.BGGPT_API_KEY };
+@@ -42,8 +43,8 @@ async function ask(state) {
+   }
+ }
+ 
+-async function battle(seed, power, condition, diary) {
+-  const state = createBattle({ seed, rounds: ROUNDS, power, learning: { red: 'off', blue: condition }, diary: { red: [], blue: condition === 'file' ? file.blue : condition === 'diary' ? diary : [] } });
++async function battle(seed, scenario, condition) {
++  const state = createBattle({ seed, rounds: ROUNDS, power: POWER, scenario, learning: { red: 'off', blue: condition }, diary: { red: [], blue: condition === 'file' ? file.blue : [] } });
+   const turns = [];
+   while (!state.finished) {
+     startRound(state);
+@@ -51,49 +52,47 @@ async function battle(seed, power, condition, diary) {
+     const r = await ask(state);
+     const h = applyBlue(state, r.proposal);
+     setLesson(state, 'blue', r.proposal.lesson);
+-    turns.push({ round: h.round, red: h.red.action, redSuccess: !!h.red.success, alerts: h.alerts.map((a) => a.signal + (a._real ? '' : ' (noise)')), blue: h.blue.action, target: h.blue.target || '', reasoning: h.blue.reasoning, lesson: h.blue.lesson || '', unreadable: r.source !== 'llm', stolen: h.settled, frozen: h.frozen });
++    turns.push({ round: h.round, red: h.red.action, redSuccess: !!h.red.success, alerts: h.alerts.map((a) => a.signal + (a._real ? '' : ' (noise)')), blue: h.blue.action, target: h.blue.target || '', reasoning: h.blue.reasoning, lesson: h.blue.lesson || '', unreadable: r.source !== 'llm', stolen: h.settled, frozen: h.frozen, honestStopped: h.honestStopped, harm: h.harm, recovered: h.recovered, queue: h.queue });
+   }
+   const s = state.stats;
+-  return { seed, power, condition, stolen: s.damage, stoppedEUR: s.prevented, falsePositives: s.blueFalsePositive, containments: s.blueContainment, businessImpact: s.businessImpact, winner: state.winner, fingerprint: fingerprint(state), notesAtStart: state.diary.blue, turns, view: { history: state.history, winner: state.winner } };
++  return { seed, power: POWER, scenario, condition, totalCost: s.damage + s.customerHarm, stolen: s.damage, customerHarm: s.customerHarm, honestStopped: s.honestStopped, honestSeen: s.honestSeen, recovered: s.recovered, stoppedEUR: s.prevented, falsePositives: s.blueFalsePositive, containments: s.blueContainment, businessImpact: s.businessImpact, winner: state.winner, fingerprint: fingerprint(state), notesAtStart: state.diary.blue, turns, view: { history: state.history, winner: state.winner } };
+ }
+ 
+ const mean = (a) => (a.length ? Math.round(a.reduce((x, y) => x + y, 0) / a.length) : 0);
+ function summary(done, note) {
+   const lines = [`# Defender learning benchmark`, ``, `Defender: ${MODEL}${MOCK ? ' (MOCK: no model was called)' : ''}. Attacker: scripted bot (not a language model). ${ROUNDS} rounds, ${SEEDS} seeds.`, note, ``];
+-  for (const power of POWERS) {
+-    lines.push(`## Attacker x${power}`, ``, `| Defender memory | Battles | Avg stolen EUR | Battles with a breach | Avg false positives | Better / worse than no memory (same seed) |`, `|---|---|---|---|---|---|`);
++  for (const day of DAYS) {
++    lines.push(`## Day: ${day} (attacker x${POWER})`, ``, `| Defender memory | Battles | Avg total loss EUR | Avg stolen EUR | Avg honest payments stopped | Better / worse than no memory (same seed) |`, `|---|---|---|---|---|---|`);
+     for (const c of CONDITIONS) {
+-      const set = done.filter((b) => b.power === power && b.condition === c);
++      const set = done.filter((b) => b.scenario === day && b.condition === c);
+       let better = 0; let worse = 0;
+       for (const b of set) {
+-        const base = done.find((x) => x.power === power && x.condition === 'off' && x.seed === b.seed);
+-        if (base && b.stolen < base.stolen) better++;
+-        if (base && b.stolen > base.stolen) worse++;
++        const base = done.find((x) => x.scenario === day && x.condition === 'off' && x.seed === b.seed);
++        if (base && b.totalCost < base.totalCost) better++;
++        if (base && b.totalCost > base.totalCost) worse++;
+       }
+-      lines.push(`| ${c} | ${set.length} | ${mean(set.map((b) => b.stolen))} | ${set.filter((b) => b.stolen > 0).length} | ${(set.reduce((a, b) => a + b.falsePositives, 0) / (set.length || 1)).toFixed(1)} | ${c === 'off' ? '-' : `${better} / ${worse}`} |`);
++      lines.push(`| ${c} | ${set.length} | ${mean(set.map((b) => b.totalCost))} | ${mean(set.map((b) => b.stolen))} | ${(set.reduce((a, b) => a + b.honestStopped, 0) / (set.length || 1)).toFixed(1)} | ${c === 'off' ? '-' : `${better} / ${worse}`} |`);
+     }
+     lines.push(``);
+   }
+-  lines.push(`A small sample: read it as an indication, not proof. "diary" carries notes from one seed to the next, so compare its early and late battles.`);
++  lines.push(`A small sample: read it as an indication, not proof.`);
+   return lines.join('\n') + '\n';
+ }
+ 
+ mkdirSync(OUT, { recursive: true });
+ const done = [];
+-const diaries = { 3: [], 10: [] };
+ function save(note) {
+   writeFileSync(`${OUT}/benchmark.json`, JSON.stringify({ model: MODEL, mock: MOCK, rounds: ROUNDS, seeds: SEEDS, usage, note, battles: done.map(({ view, ...b }) => b) }, null, 1));
+   writeFileSync(`${OUT}/benchmark.md`, summary(done, note));
+ }
+-const total = SEEDS * POWERS.length * CONDITIONS.length;
++const total = SEEDS * DAYS.length * CONDITIONS.length;
+ try {
+   for (let i = 1; i <= SEEDS; i++) {
+-    for (const power of POWERS) {
++    for (const day of DAYS) {
+       for (const condition of CONDITIONS) {
+-        const b = await battle(`bench-${i}`, power, condition, diaries[power]);
+-        if (condition === 'diary') diaries[power] = cleanDiary({ blue: [...diaries[power], ...diaryEntries(b.view, 'blue')] }).blue;
++        const b = await battle(`bench-${i}`, day, condition);
+         done.push(b);
+-        console.log(`${done.length}/${total} seed=${i} x${power} ${condition}: stolen ${b.stolen}`);
++        console.log(`${done.length}/${total} seed=${i} ${day} ${condition}: total loss ${b.totalCost}`);
+         save(`Incomplete run: ${done.length} of ${total} battles.`);
+       }
+     }
+diff --git a/tournament.html b/tournament.html
+index 6bca3df..dd1b764 100644
+--- a/tournament.html
++++ b/tournament.html
+@@ -7,8 +7,8 @@
+   <meta name="description" content="Controlled tournament of open AI models defending a fictional bank: results, analysis and downloadable report.">
+   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://*.workers.dev https: http://127.0.0.1:8787 http://localhost:8787; base-uri 'none'; form-action 'none'; object-src 'none'">
+   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23080D18'/%3E%3Cpath d='M6 8l8 8-8 8' stroke='%23FF4757' stroke-width='3' fill='none'/%3E%3Cpath d='M26 8l-8 8 8 8' stroke='%2300BFFF' stroke-width='3' fill='none'/%3E%3C/svg%3E">
+-  <link rel="stylesheet" href="css/style.css?v=20261218a">
+-  <link rel="stylesheet" href="css/tournament.css?v=20261218a">
++  <link rel="stylesheet" href="css/style.css?v=20261224b">
++  <link rel="stylesheet" href="css/tournament.css?v=20261224b">
+ </head>
+ <body>
+ <header class="top">
+@@ -55,6 +55,6 @@
+   <p data-t="sim">Само симулация. Банката, клиентите и парите са измислени. Моделите избират символични действия, двигателят решава резултата. Тежестите на моделите не се обучават.</p>
+   <p>AI Cyber Arena · by Emil Mihov · <a href="https://github.com/emillion-lab/ai-cyber-arena">source on GitHub</a> · MIT License</p>
+ </footer>
+-<script type="module" src="js/tournament-ui.js?v=20261222a"></script>
++<script type="module" src="js/tournament-ui.js?v=20261224b"></script>
+ </body>
+ </html>

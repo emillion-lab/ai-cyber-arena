@@ -1,0 +1,241 @@
+diff --git a/css/style.css b/css/style.css
+index de7813b..e461256 100644
+--- a/css/style.css
++++ b/css/style.css
+@@ -214,3 +214,37 @@ details.controls[open] > summary { color: var(--text); margin-bottom: 8px; }
+ 
+ #cardTour { border-top: 3px solid #FF6B9A; }
+ .qlink.primary { margin-top: auto; background: var(--accent); color: #04130e; border: 1px solid var(--accent); }
++
++/* ---- bigger type and touch targets, key points first (24.12.2026) */
++html, body { font-size: 17px; }
++h2 { font-size: 18px; letter-spacing: .03em; }
++h3 { font-size: 16px; }
++button, .qlink { min-height: 54px; font-size: 17px; border-radius: 10px; padding: 12px 18px; }
++button.mini { min-height: 44px; font-size: 15px; }
++.qcard button, .qcard .qlink { font-size: 19px; min-height: 60px; }
++select, input:not([type=checkbox]):not([type=range]) { min-height: 50px; font-size: 17px; border-radius: 8px; }
++input[type=checkbox] { width: 22px; height: 22px; }
++.qcard h3 { font-size: 20px; }
++.qcard p { font-size: 16px; color: #A9B8D4; }
++.qpick, .ctrl-group label { font-size: 15px; }
++.qnote, .qremember, .hint { font-size: 14px; }
++.qstatus { font-size: 14px !important; }
++details > summary { cursor: pointer; font-size: 18px; min-height: 52px; display: flex; align-items: center; }
++details.controls > summary { font-size: 18px; }
++.details { margin: 0 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg2); }
++.details > summary { padding: 0 14px; }
++.learned { margin: 12px 8px; border-color: var(--accent); }
++.learned h2 { color: var(--accent); }
++.learned ol { margin: 10px 0 0; padding-left: 24px; }
++.learned li { margin-bottom: 10px; font-size: 18px; line-height: 1.4; }
++.takeaway { border: 2px solid var(--accent); border-radius: 10px; padding: 12px 14px; margin: 10px 0; }
++.takeaway h3 { margin: 0 0 6px; color: var(--accent); font-size: 18px; }
++.takeaway p { margin: 8px 0; font-size: 18px; line-height: 1.45; }
++.vsline b { font-size: 18px; }
++.vsline .role, .vsline .meta, .slbl { font-size: 13px; }
++.snum { font-size: 24px; }
++.goal, .storylog { font-size: 16px; }
++.verdict { font-size: 19px; }
++.lbl { font-size: 13px; }
++.agent-label, .chip, .outcome, .list, .recent, .metrics, table.timeline, .status-box, .foot, .kv { font-size: 14px; }
++.reason { font-size: 16px; }
+diff --git a/index.html b/index.html
+index 73e55d5..d12c56a 100644
+--- a/index.html
++++ b/index.html
+@@ -7,7 +7,7 @@
+   <meta name="description" content="Open-source cyber-range simulation where Claude and GPT compete as Red and Blue agents against a fictional bank. Deterministic engine, no real attacks.">
+   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://*.workers.dev https: http://127.0.0.1:8787 http://localhost:8787; base-uri 'none'; form-action 'none'; object-src 'none'">
+   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23080D18'/%3E%3Cpath d='M6 8l8 8-8 8' stroke='%23FF4757' stroke-width='3' fill='none'/%3E%3Cpath d='M26 8l-8 8 8 8' stroke='%2300BFFF' stroke-width='3' fill='none'/%3E%3C/svg%3E">
+-  <link rel="stylesheet" href="css/style.css?v=20261218a">
++  <link rel="stylesheet" href="css/style.css?v=20261224a">
+ </head>
+ <body>
+ <header class="top">
+@@ -24,6 +24,16 @@
+   <div class="progress"><div id="progressBar"></div></div>
+ </header>
+ 
++<section id="learned" class="panel learned" aria-label="What we learned">
++  <h2 data-i="kT">What we learned so far</h2>
++  <ol>
++    <li data-i="k1">Freeze first when a suspicious transfer is flagged.</li>
++    <li data-i="k2">BgGPT memory is not proven to help.</li>
++    <li data-i="k3">Strict defence stops most theft but hits honest customers.</li>
++  </ol>
++  <p class="qnote" data-i="kNote">Measured against a scripted attacker, not a real one. 24.12.2026.</p>
++</section>
++
+ <section id="quick" class="quick" aria-label="Quick start">
+   <div class="quick-head">
+     <h2 data-i="title">Choose a battle</h2>
+@@ -98,6 +108,7 @@
+   <div class="goalbar"><div id="stBar"></div></div>
+   <p id="storyGoal" class="goal"></p>
+   <div id="storyVerdict" class="verdict" hidden></div>
++  <div id="takeaway" class="takeaway" hidden></div>
+   <button id="btnReport" class="primary" type="button" data-i="report" hidden>📄 Battle report (HTML)</button>
+   <ol id="storyLog" class="storylog"></ol>
+ </section>
+@@ -166,6 +177,8 @@
+ </section>
+ </details>
+ 
++<details id="details" class="details">
++<summary data-i="detailsT">📊 Details: boards, table, metrics</summary>
+ <main class="arena">
+   <section class="panel red-panel" aria-label="Red AI">
+     <div class="panel-head"><h2>RED AI</h2><span id="redLabel" class="agent-label">—</span></div>
+@@ -248,6 +261,8 @@
+   </section>
+ </section>
+ 
++</details>
++
+ <section id="champPanel" class="panel" hidden>
+   <div class="panel-head"><h2>AI CYBER CHAMPIONSHIP</h2><span id="champStatus" class="agent-label"></span></div>
+   <p class="hint">Each scenario seed is played twice with roles swapped, under identical rounds and conditions. Only matches with the same settings are compared.</p>
+@@ -261,6 +276,6 @@
+   <p>AI Cyber Arena · by Emil Mihov · <a href="https://github.com/emillion-lab/ai-cyber-arena">source on GitHub</a> · MIT License</p>
+ </footer>
+ 
+-<script type="module" src="js/app.js?v=20261223g"></script>
++<script type="module" src="js/app.js?v=20261224a"></script>
+ </body>
+ </html>
+diff --git a/js/app.js b/js/app.js
+index ef3805d..dc4b2ef 100644
+--- a/js/app.js
++++ b/js/app.js
+@@ -1,10 +1,10 @@
+ // AI Cyber Arena — browser controller.
+ import { replay, actionLog, historyToCSV, fingerprint, ENGINE_VERSION, ROUND_OPTIONS } from '../shared/arena.js';
+ import { cleanLearning, cleanDiary, diaryEntries, collectLessons } from '../shared/learning.js';
+-import { LocalRunner, RemoteRunner, ArenaAPI, label, explain } from './api.js?v=20261223g';
+-import { renderSnapshot, renderEmpty, setNotice, renderChampionship } from './ui.js?v=20261223g';
+-import { renderStory, agentName, agentMeta } from './story.js?v=20261223g';
+-import { addToHistory, selectBattles, renderReport } from './report.js?v=20261223g';
++import { LocalRunner, RemoteRunner, ArenaAPI, label, explain } from './api.js?v=20261224a';
++import { renderSnapshot, renderEmpty, setNotice, renderChampionship } from './ui.js?v=20261224a';
++import { renderStory, agentName, agentMeta, attackWords } from './story.js?v=20261224a';
++import { addToHistory, selectBattles, renderReport, lessons } from './report.js?v=20261224a';
+ 
+ const $ = (id) => document.getElementById(id);
+ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+@@ -236,12 +236,42 @@ function show(snap, newRound) {
+   app.snap = snap;
+   renderSnapshot(snap, { newRound });
+   renderStory(snap, lang);
++  renderTakeaway(snap);
+   if (['finished', 'stopped'].includes(snap.status)) { remember(snap); keepDiary(snap); }
+   updateReportButton();
+   updateBadge();
+   if (snap.notice) setNotice(snap.notice);
+ }
+ 
++const TAKE = {
++  bg: { head: 'Важното от тази битка', first: 'Първите пари изтекоха в рунд {r}: нападателят {a}. {al}', al1: 'Защитата имаше тревога.', al0: 'Защитата не получи тревога.', if: 'Ако в рунд {r} защитникът {n} (вместо да {o}), щяха да изтекат {s} вместо {t}.', none: 'Нищо не беше откраднато.', fp: 'Фалшиви тревоги (пречка за честни клиенти): {n}.', did: { ISOLATE_ACCOUNT: 'беше изолирал пробитите сметки', BLOCK_SESSION: 'беше блокирал сесията', REQUIRE_MFA: 'беше пуснал двуфакторен вход', FREEZE_TRANSACTION: 'беше замразил преводите' }, would: { MONITOR: 'наблюдава', INVESTIGATE: 'разследва', RATE_LIMIT: 'ограничава заявките', BLOCK_SESSION: 'блокира сесия', REQUIRE_MFA: 'пуска двуфакторен вход', RESTRICT_API: 'заключва API-то', FREEZE_TRANSACTION: 'замразява преводи', ISOLATE_ACCOUNT: 'изолира сметки', UPDATE_DETECTION_RULE: 'добавя правило', WAIT: 'чака' } },
++  en: { head: 'What matters from this battle', first: 'Money first got out in round {r}: the attacker {a}. {al}', al1: 'The defence had an alert.', al0: 'The defence got no alert.', if: 'Had the defender {n} in round {r} (instead of: {o}), {s} would have been lost instead of {t}.', none: 'Nothing was stolen.', fp: 'False alarms (honest customers hit): {n}.', did: { ISOLATE_ACCOUNT: 'isolated the hacked accounts', BLOCK_SESSION: 'blocked the session', REQUIRE_MFA: 'turned on two-factor login', FREEZE_TRANSACTION: 'frozen the transfers' }, would: {} },
++};
++const money = (n) => `${Math.round(n).toLocaleString('de-DE')} €`;
++
++function renderTakeaway(snap) {
++  const box = $('takeaway');
++  const v = snap && snap.view;
++  box.hidden = !(v && v.finished);
++  if (box.hidden) return;
++  const T = TAKE[lang] || TAKE.en;
++  const fill = (s, o) => s.replace(/\{(\w+)\}/g, (_, k) => o[k]);
++  const info = lessons(snap);
++  const lines = [];
++  if (!info.stolen) lines.push(T.none);
++  else {
++    const last = info.path[info.path.length - 1];
++    if (last) lines.push(fill(T.first, { r: last.round, a: attackWords(last.attack, lang), al: last.defenderAlerted ? T.al1 : T.al0 }));
++    const w = info.whatIf[0];
++    if (w) lines.push(fill(T.if, { r: w.round, n: T.did[w.action], o: T.would[w.instead] || w.instead, s: money(w.stolen), t: money(info.stolen) }));
++  }
++  const fp = v.history.filter((r) => r.blue.falsePositive).length;
++  if (fp) lines.push(fill(T.fp, { n: fp }));
++  const title = document.createElement('h3');
++  title.textContent = T.head;
++  box.replaceChildren(title, ...lines.map((x) => { const p = document.createElement('p'); p.textContent = x; return p; }));
++}
++
+ async function startBattle(override) {
+   let cfg;
+   try {
+@@ -251,6 +281,7 @@ async function startBattle(override) {
+     show(await app.runner.start(), false);
+     if (!app.runner.local) saveBattle(cfg);
+     app.status = 'running';
++    $('story').scrollIntoView({ behavior: 'smooth', block: 'start' });
+     if (isReal(cfg)) setNotice('Battle running — each round waits for both models.', true);
+     updateButtons();
+     loop();
+@@ -590,6 +621,10 @@ const I18N = {
+     paidT: 'Claude vs GPT', paidD: 'The paid models from Anthropic and OpenAI.',
+     remember: 'Remember on this device', codePh: 'Access code', pause: 'PAUSE', resume: 'RESUME', stop: 'STOP', new: 'NEW BATTLE',
+     report: '📄 Battle report (HTML)',
++    detailsT: '📊 Details: boards, table, metrics', kT: 'What we learned so far', kNote: 'Measured against a scripted attacker, not a real one. 24.12.2026.',
++    k1: 'Freeze first when a suspicious transfer is flagged: 27–42% less stolen (1000 battles per setting).',
++    k2: 'BgGPT memory is not proven to help: it looked useful against a 3× attacker, not against 10× (64 battles).',
++    k3: 'Very strict rules cut theft by over 80%, but cause about 6 false alarms per battle for honest customers.',
+     powerL: 'Attacker strength', p1: 'Normal', p3: '3× stronger', p10: '10× stronger (+900%)', learnT: '🧠 Learning (optional)', learnRedL: 'Attacker learns', learnBlueL: 'Defender learns', lOff: 'No lessons', lTurn: 'From the previous turn', lDiary: 'Turns + diary between battles', lFile: 'Turns + lesson file (all battles)', learnFileL: 'See the lesson file', learnClearL: 'Clear diary', learnExportL: '⬇ Download lessons (JSON)', learnNone: 'No lessons yet: turn learning on and play a battle with real models.',
+     learnNote: 'Models do not retrain: they re-read their own short notes. Scripted demo bots do not learn. Notes in the diary:',
+     advanced: '⚙ Advanced settings', needCode: 'Claude vs GPT costs money: enter the access code once, then press Start.', bgNeedCode: 'BgGPT runs on the owner\'s INSAIT key: enter the access code once, then press Start.', wrongCode: 'Access code is wrong.', freeLimit: 'Free AI limit for today is used up. Try again tomorrow — Demo still works.',
+@@ -611,6 +646,10 @@ const I18N = {
+     paidT: 'Claude срещу GPT', paidD: 'Платените модели на Anthropic и OpenAI.',
+     remember: 'Запомни на това устройство', codePh: 'Код за достъп', pause: 'ПАУЗА', resume: 'ПРОДЪЛЖИ', stop: 'СТОП', new: 'НОВА БИТКА',
+     report: '📄 Отчет за битките (HTML)',
++    detailsT: '📊 Подробности: табла, таблица, метрики', kT: 'Какво научихме досега', kNote: 'Мерено срещу скриптиран нападател, не срещу истински. 24.12.2026.',
++    k1: 'При сигнал за подозрителен превод първо замразявай: 27–42% по-малко откраднато (1000 битки на настройка).',
++    k2: 'Не е доказано, че паметта помага на BgGPT: изглежда полезна срещу 3× нападател, но не и срещу 10× (64 битки).',
++    k3: 'Много строгите правила спират над 80% от кражбите, но дават около 6 фалшиви тревоги на битка и пречат на честни клиенти.',
+     powerL: 'Сила на нападателя', p1: 'Нормална', p3: '3× по-силен', p10: '10× по-силен (+900%)', learnT: '🧠 Учене (по желание)', learnRedL: 'Нападателят се учи', learnBlueL: 'Защитникът се учи', lOff: 'Без поуки', lTurn: 'Поука от предния ход', lDiary: 'Ходове + дневник между битките', lFile: 'Ходове + файл с поуки (всички битки)', learnFileL: 'Виж файла с поуки', learnClearL: 'Изчисти дневника', learnExportL: '⬇ Изтегли поуките (JSON)', learnNone: 'Още няма поуки: включи ученето и пусни битка с истински модели.',
+     learnNote: 'Моделите не се дообучават: препрочитат свои кратки бележки. Демо ботовете не се учат. Бележки в дневника:',
+     advanced: '⚙ Разширени настройки', needCode: 'Claude срещу GPT струва пари: въведи кода веднъж и натисни Старт.', bgNeedCode: 'BgGPT работи с ключа на собственика към INSAIT: въведи кода за достъп веднъж и натисни Старт.', wrongCode: 'Грешен код за достъп.', freeLimit: 'Безплатният AI лимит за днес е изчерпан. Опитай утре — Демото работи.',
+@@ -631,6 +670,7 @@ function applyLang() {
+   $('qLang').textContent = lang === 'bg' ? 'EN' : 'BG';
+   fillFreePickers();
+   renderStory(app.snap && app.snap.view ? app.snap : { config: readConfig(), view: null }, lang);
++  renderTakeaway(app.snap);
+   refreshCards();
+ }
+ 
+diff --git a/js/report.js b/js/report.js
+index 4ceb178..b43d841 100644
+--- a/js/report.js
++++ b/js/report.js
+@@ -9,7 +9,7 @@ import {
+   RED_ACTIONS, BLUE_ACTIONS, SIGNALS,
+ } from '../shared/arena.js';
+ import { buildPrompt } from '../shared/prompt.js';
+-import { agentName, agentMeta } from './story.js?v=20261223g';
++import { agentName, agentMeta } from './story.js?v=20261224a';
+ 
+ export const HISTORY_LIMIT = 20;
+ const agentKey = (a) => `${a.provider}:${a.model}`;
+diff --git a/js/story.js b/js/story.js
+index 094e60a..f56505b 100644
+--- a/js/story.js
++++ b/js/story.js
+@@ -1,7 +1,7 @@
+ // Plain-language view of a battle: who fights whom, the money, one sentence per round, verdict.
+ // Everything is computed from engine data already on screen; text goes in via textContent only.
+ 
+-import { h } from './ui.js?v=20261223g';
++import { h } from './ui.js?v=20261224a';
+ 
+ const $ = (id) => document.getElementById(id);
+ const eur = (n) => `${Math.round(Number(n) || 0).toLocaleString('de-DE')} €`;
+@@ -93,6 +93,8 @@ export function upset(cfg, winner) {
+ }
+ const fill = (s, o) => s.replace(/\{(\w+)\}/g, (_, k) => (o[k] == null ? '' : o[k]));
+ 
++export const attackWords = (action, lang = 'en') => (TXT[lang] || TXT.en).red[action] || action;
++
+ export function roundSentence(r, T) {
+   const redMove = T.red[r.red.action] || r.red.action;
+   const blueMove = T.blue[r.blue.action] || r.blue.action;

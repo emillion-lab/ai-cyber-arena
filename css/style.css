@@ -248,3 +248,7 @@ details.controls > summary { font-size: 18px; }
 .lbl { font-size: 13px; }
 .agent-label, .chip, .outcome, .list, .recent, .metrics, table.timeline, .status-box, .foot, .kv { font-size: 14px; }
 .reason { font-size: 16px; }
+.setup { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin-bottom: 12px; }
+.setup h3 { margin: 0 0 6px; color: var(--text); font-size: 18px; }
+.setup select { width: 100%; }
+#stAttacks { font-size: 19px; }

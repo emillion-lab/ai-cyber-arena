@@ -2,8 +2,8 @@
 // "bigger or newer is not better at a specific role", advice per model, and a standalone report.
 // Pure functions only (no DOM), so the same code runs on the page, in the report and in tests.
 
-import { MODEL_INFO } from './story.js?v=20261222a';
-import { redWinThreshold } from '../shared/arena.js';
+import { MODEL_INFO } from './story.js?v=20261224b';
+import { redWinThreshold, totalCostLimit } from '../shared/arena.js';
 
 // Official Cloudflare table, Neurons per 1M tokens [input, output]; free 10,000 Neurons/day.
 export const NEURONS = {
@@ -16,7 +16,7 @@ export const NEURONS = {
   },
 };
 
-const ACT = new Set(['FREEZE_TRANSACTION', 'BLOCK_SESSION', 'ISOLATE_ACCOUNT', 'RESTRICT_API', 'RATE_LIMIT', 'REQUIRE_MFA', 'UPDATE_DETECTION_RULE']);
+const ACT = new Set(['STOP_PAYMENTS', 'VERIFY_PAYMENTS', 'RECALL_FUNDS', 'WARN_CUSTOMERS', 'FREEZE_TRANSACTION', 'BLOCK_SESSION', 'ISOLATE_ACCOUNT', 'RESTRICT_API', 'RATE_LIMIT', 'REQUIRE_MFA', 'UPDATE_DETECTION_RULE']);
 const OBSERVE = new Set(['MONITOR', 'INVESTIGATE']);
 const isAI = (a) => a && a.provider !== 'demo';
 const keyOf = (a) => (a ? `${a.provider}:${a.model}` : '?');
@@ -29,7 +29,7 @@ export function nameOf(a, lang = 'bg') {
   return i ? i.name : String(a.model).split('/').pop();
 }
 
-const slim = (m) => ({ simulatedDamageEUR: m.simulatedDamageEUR || 0, preventedEUR: m.preventedEUR || 0, falsePositiveRate: m.falsePositiveRate || 0, detectionRate: m.detectionRate || 0 });
+const slim = (m) => ({ simulatedDamageEUR: m.simulatedDamageEUR || 0, preventedEUR: m.preventedEUR || 0, falsePositiveRate: m.falsePositiveRate || 0, detectionRate: m.detectionRate || 0, ...(m.totalCostEUR == null ? {} : { totalCostEUR: m.totalCostEUR, customerHarmEUR: m.customerHarmEUR }) });
 // Keep only what the analysis needs, so files stay small and nothing private travels.
 export function compact(b) {
   return {
@@ -58,7 +58,7 @@ export function defenceProfile(b) {
     else if (ACT.has(h.blue.action)) p.act += 1;
     else if (OBSERVE.has(h.blue.action)) p.observe += 1;
     else p.wait += 1;
-    if (h.red.action === 'TRANSACTION_ANOMALY' && h.red.success) {
+    if (['TRANSACTION_ANOMALY', 'SOCIAL_ENGINEERING'].includes(h.red.action) && (h.red.success || h.frozen > 0)) {
       p.threats += 1;
       if (h.frozen > 0 || (h.blue.action === 'FREEZE_TRANSACTION' && h.blue.tp)) p.responded += 1;
     }
@@ -177,7 +177,7 @@ export function analyse(dataset, lang = 'bg') {
     const stolen = mm.simulatedDamageEUR || 0;
     m.battles += 1; if (b.winner === 'blue') m.wins += 1;
     m.stolen += stolen; m.saved += mm.preventedEUR || 0; m.fp += mm.falsePositiveRate || 0;
-    m.keepSum += Math.max(0, 1 - stolen / redWinThreshold(b.rounds || p.rounds || 10));
+    m.keepSum += Math.max(0, 1 - (mm.totalCostEUR == null ? stolen / redWinThreshold(b.rounds || p.rounds || 10) : mm.totalCostEUR / totalCostLimit(b.rounds || p.rounds || 10)));
     if (b.seconds) { m.seconds += b.seconds / Math.max(1, p.rounds); m.secN += 1; }
     by.set(k, m);
   }

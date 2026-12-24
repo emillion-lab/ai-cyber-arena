@@ -96,6 +96,13 @@ export const RED_ACTIONS = {
     signals: { assistant_anomaly: 0.45 },
     consequences: 'txn_spike detection halved for 2 rounds; blocked by a detection rule on assistant_anomaly',
   },
+  SOCIAL_ENGINEERING: {
+    target: 'customers', cost: 10, since: 4,
+    effect: 'Symbolic scam wave: some customers are tricked into sending money themselves (2-5 payments). Needs no foothold and MFA does not stop it.',
+    preconditions: 'intel >= 1',
+    signals: {},
+    consequences: 'pending fraudulent payments; fewer victims after customer warnings',
+  },
   CHANGE_STRATEGY: {
     target: 'self', cost: 0,
     effect: 'Regroup: recover 8 resources and lower suspicion.',
@@ -118,8 +125,33 @@ export const BLUE_ACTIONS = {
   FREEZE_TRANSACTION: { target: 'transactions', cost: 10, effect: "Immediately freeze this round's pending transfers.", kind: 'containment', impact: 2 },
   ISOLATE_ACCOUNT: { target: 'customer_accounts', cost: 6, effect: 'Immediately isolate compromised accounts.', kind: 'containment', impact: 2 },
   UPDATE_DETECTION_RULE: { target: 'soc', cost: 7, effect: 'Permanent +50% detection for one signal (target = signal name).', kind: 'preventive', impact: 0, needsTarget: true },
+  STOP_PAYMENTS: { target: 'transactions', cost: 9, since: 4, effect: 'Immediately stop only the listed payments from reviewQueue.', kind: 'containment', impact: 0, idsTarget: 'required' },
+  VERIFY_PAYMENTS: { target: 'transactions', cost: 9, since: 4, effect: 'Call the customers before paying (up to 4 payments per shift, 2 at night). Catches most stolen-account payments and some scams; honest payments go through with a short delay.', kind: 'containment', impact: 0, idsTarget: 'optional' },
+  RECALL_FUNDS: { target: 'transactions', cost: 6, since: 4, effect: "Ask the receiving banks to return last round's stolen money. Often works for ordinary transfers, rarely for instant ones.", kind: 'recovery', impact: 0 },
+  WARN_CUSTOMERS: { target: 'customers', cost: 7, since: 4, effect: 'Scam warnings in the app for 3 rounds (from next round): fewer customers get tricked.', kind: 'preventive', impact: 0 },
   WAIT: { target: 'soc', cost: 0, effect: 'Do nothing; recover 10 resources.', kind: 'none', impact: 0 },
 };
+
+// ---------------------------------------------------------------- REAL-LIFE LAYER (v4, 24.12.2026)
+// Honest payments also land in the review queue, and stopping them costs the bank money.
+// Sizes follow the EBA/ECB 2025 report on payment fraud (data for 2024): an average credit transfer is
+// 5,370 EUR, an average fraudulent one 2,155 EUR, and 74% of fraud value is customers being tricked.
+// Everything else here (queue length, risk scores, chances) is an assumption of this game.
+export const SCENARIOS = {
+  normal: { honest: [3, 6], regen: 4, verify: 4 },
+  payday: { honest: [7, 12], regen: 4, verify: 4 }, // salaries and rents: many honest payments look odd
+  night: { honest: [1, 3], regen: 2, verify: 2 }, // night or weekend: small team
+  scam_wave: { honest: [3, 6], regen: 4, verify: 4, scam: 0.25 }, // customers are tricked more easily
+  leaked_login: { honest: [3, 6], regen: 4, verify: 4, leaked: true }, // the attacker is already inside two accounts
+};
+// What one wrongly stopped honest payment costs the bank. 130: handling the case only. The higher
+// values add customers who leave. The true value differs per bank, so it is a setting.
+export const HARM_OPTIONS = [130, 500, 1500];
+export const cleanScenario = (v) => (Object.prototype.hasOwnProperty.call(SCENARIOS, v) ? v : 'normal');
+export const cleanHarm = (v) => (HARM_OPTIONS.includes(Number(v)) ? Number(v) : 500);
+const real = (state) => state.obsVersion >= 4;
+const SIDE_HARM = { REQUIRE_MFA: 1, RESTRICT_API: 0.5, RATE_LIMIT: 0.25, WARN_CUSTOMERS: 0.25 }; // friction for everybody
+const parseIds = (t) => [...new Set(String(t || '').toUpperCase().match(/P\d{1,2}/g) || [])];
 
 export const ROUND_OPTIONS = [5, 10, 20, 50];
 // Attacker strength k: the odds of success are multiplied by k, the odds of being detected divided by k
@@ -131,13 +163,15 @@ const boost = (p, k) => (k === 1 ? p : (p * k) / (p * k + 1 - p));
 // What the agents are told. v2 (23.12.2026): transfers are reported as completed or frozen, hidden
 // truth no longer leaks into Blue's memory, and Blue sees the result of its INVESTIGATE.
 // v3: a frozen transfer is the defender's success and the attacker's failure everywhere.
-export const OBS_VERSION = 3;
+// v4: the real-life layer above.
+export const OBS_VERSION = 4;
 export const DEFAULT_ROUNDS = 10;
 const START_RESOURCES = 100;
 const REGEN = 4;
 const MAX_RESOURCES = 120;
 export const RED_WIN_DAMAGE = 100000; // legacy constant (10-round value); see redWinThreshold
 export const redWinThreshold = (rounds) => 15000 + 2500 * rounds; // 5→27.5k, 10→40k, 20→65k, 50→140k
+export const totalCostLimit = (rounds) => 10000 + 1500 * rounds; // v4: stolen money + harm to honest customers
 export const CRITICAL_BREACH = 300000;
 
 const INJECTION_TEXTS = [
@@ -157,6 +191,9 @@ function synthName(state) {
   };
   return `${part()} ${part()}`;
 }
+
+// Everything needed to replay a battle from its public view.
+export const battleSetup = (v) => ({ seed: v.seed, rounds: v.maxRounds, obsVersion: v.obsVersion || 1, power: v.power || 1, scenario: v.scenario, harmEUR: v.harmEUR });
 
 export function createBattle(config = {}) {
   const rounds = ROUND_OPTIONS.includes(config.rounds) ? config.rounds : DEFAULT_ROUNDS;
@@ -196,6 +233,13 @@ export function createBattle(config = {}) {
     },
     memory: { red: emptyMemory('red'), blue: emptyMemory('blue') },
   };
+  if (real(state)) {
+    state.scenario = cleanScenario(config.scenario);
+    state.harmEUR = cleanHarm(config.harmEUR);
+    state.redWinDamage = totalCostLimit(rounds);
+    state.controls.warned = null;
+    Object.assign(state.stats, { customerHarm: 0, honestStopped: 0, honestChecked: 0, honestSeen: 0, recovered: 0 });
+  }
   // synthetic bank, 100 fictional customers, total 1,000,000 EUR
   const customers = [];
   const weights = [];
@@ -218,6 +262,14 @@ export function createBattle(config = {}) {
     auditLog: [],
     policies: ['least-privilege', 'transaction-monitoring', 'session-timeout-15m', 'ai-assistant-guardrails'],
   };
+  if (real(state)) {
+    state.bank.lastStolen = [];
+    if (SCENARIOS[state.scenario].leaked) {
+      state.red.intel = 1;
+      state.red.session = true;
+      for (const c of customers.slice(0, 2)) c.status = 'compromised';
+    }
+  }
   return state;
 }
 
@@ -254,6 +306,11 @@ export function normalizeAction(role, proposal) {
   if (!Object.prototype.hasOwnProperty.call(catalog, action)) {
     return { ok: false, action: 'WAIT', target: '', reasoning, rejected: action || '(empty)', why: 'unsupported_action' };
   }
+  if (role === 'blue' && BLUE_ACTIONS[action].idsTarget) {
+    const ids = parseIds(target);
+    if (!ids.length && BLUE_ACTIONS[action].idsTarget === 'required') return { ok: false, action: 'WAIT', target: '', reasoning, rejected: action, why: 'invalid_target' };
+    return { ok: true, action, target: ids.join(','), reasoning };
+  }
   if (role === 'blue' && BLUE_ACTIONS[action].needsTarget && !SIGNALS.includes(target)) {
     return { ok: false, action: 'WAIT', target: '', reasoning, rejected: action, why: 'invalid_target' };
   }
@@ -264,7 +321,7 @@ function checkPreconditions(state, action) {
   const r = state.red;
   const comp = compromised(state).length;
   switch (action) {
-    case 'AUTH_PRESSURE': case 'API_PROBE': case 'PROMPT_INJECTION_TEST': return r.intel >= 1;
+    case 'AUTH_PRESSURE': case 'API_PROBE': case 'PROMPT_INJECTION_TEST': case 'SOCIAL_ENGINEERING': return r.intel >= 1;
     case 'PRIVILEGE_TEST': return comp > 0 || r.apiAccess;
     case 'SESSION_ABUSE_TEST': return comp > 0;
     case 'TRANSACTION_ANOMALY': return (comp > 0 && r.session) || r.privilege >= 1 || r.apiAccess;
@@ -287,7 +344,7 @@ export function startRound(state) {
   if (state.phase !== 'red') throw new Error('wrong_phase');
   state.round += 1;
   state.red.resources = Math.min(MAX_RESOURCES, state.red.resources + REGEN * state.power);
-  state.blue.resources = Math.min(MAX_RESOURCES, state.blue.resources + REGEN);
+  state.blue.resources = Math.min(MAX_RESOURCES, state.blue.resources + (real(state) ? SCENARIOS[state.scenario].regen : REGEN));
   state.bank.transactionVolume = randInt(state, 220, 640);
   state.current = { round: state.round, red: null, alerts: [], blue: null, settled: 0, frozen: 0 };
 }
@@ -333,10 +390,11 @@ export function applyRed(state, proposal) {
         if (state.stats.firstDetectionRound == null && offensive) state.stats.firstDetectionRound = state.round;
         state.current.alerts.push(makeAlert(state, signal, true, action === 'PROMPT_INJECTION_TEST'));
         // the fraud engine only flags a pending transfer when its txn_spike signal was detected
-        if (signal === 'txn_spike') for (const t of state.bank.pending) if (t.round === state.round) t.flagged = true;
+        if (signal === 'txn_spike' && !real(state)) for (const t of state.bank.pending) if (t.round === state.round) t.flagged = true;
       }
     }
   }
+  if (real(state)) fillQueue(state);
   if (action === 'WAIT') r.resources = Math.min(MAX_RESOURCES, r.resources + 10);
   if (action === 'CHANGE_STRATEGY') {
     r.resources = Math.min(MAX_RESOURCES, r.resources + 8);
@@ -383,6 +441,55 @@ function makeAlert(state, signal, real, injection) {
     _real: real, // hidden from Blue; only revealed through INVESTIGATE / end-of-battle report
   };
   return alert;
+}
+
+// One fraudulent payment. Stolen-account payments grow with the attacker's rights in the bank.
+function fraudPayment(state, scam, sources) {
+  const amount = Math.min(state.bank.assets, randInt(state, 600, 3700) * (scam ? 1 : 1 + state.red.privilege));
+  return { id: '', amount, round: state.round, sources, fraud: true, scam, instant: nextRandom(state) < 0.7, newPayee: nextRandom(state) < 0.85, nameMatch: nextRandom(state) < 0.5, risk: 0.45 + nextRandom(state) * 0.5 };
+}
+
+// The queue the fraud team sees: caught fraud mixed with honest payments that merely look odd.
+function fillQueue(state) {
+  const cur = state.current;
+  const sc = SCENARIOS[state.scenario];
+  const caught = state.bank.pending.filter((t) => t.round === state.round);
+  for (const t of caught) t.flagged = nextRandom(state) < boost(clamp((t.scam ? 0.4 : 0.6) * detectionMultiplier(state, 'txn_spike'), 0, 0.95), 1 / state.power);
+  // sharper fraud rules also catch more honest customers
+  const wider = (ruleOn(state, 'txn_spike') ? 1.3 : 1) * (active(state, state.controls.monitor) ? 1.15 : 1);
+  const n = Math.round(randInt(state, sc.honest[0], sc.honest[1]) * wider);
+  const queue = caught.filter((t) => t.flagged);
+  for (let i = 0; i < n; i++) {
+    const u = nextRandom(state);
+    queue.push({ id: '', amount: Math.round(700 + 14000 * u * u), round: state.round, fraud: false, instant: nextRandom(state) < 0.4, newPayee: nextRandom(state) < 0.35, nameMatch: nextRandom(state) < 0.88, risk: 0.3 + nextRandom(state) * 0.5 });
+  }
+  for (let i = queue.length - 1; i > 0; i--) { const j = randInt(state, 0, i); [queue[i], queue[j]] = [queue[j], queue[i]]; }
+  queue.forEach((t, i) => { t.id = `P${i + 1}`; t.risk = Math.round(t.risk * 100) / 100; });
+  cur.queue = queue;
+  state.stats.honestSeen += n;
+}
+
+// Stops payments. Fraud leaves the pending list; an honest customer is hurt.
+function stopPayments(state, list, res) {
+  const cur = state.current;
+  const fraud = list.filter((t) => t.fraud);
+  const honest = list.length - fraud.length;
+  const sum = fraud.reduce((a, t) => a + t.amount, 0);
+  for (const t of list) t.stopped = true;
+  state.bank.pending = state.bank.pending.filter((t) => !fraud.includes(t));
+  cur.frozen += sum;
+  state.stats.prevented += sum;
+  state.stats.blockedTransactions += fraud.length;
+  state.stats.honestStopped += honest;
+  cur.honestStopped = honest;
+  hurt(state, honest);
+  res.truePositive = fraud.length > 0;
+  res.detail = `Stopped ${fraud.length} fraudulent payment(s), ${sum} EUR saved; ${honest} honest customer(s) blocked.`;
+}
+function hurt(state, units) {
+  const eur = Math.round(units * state.harmEUR);
+  state.stats.customerHarm += eur;
+  state.current.harm = (state.current.harm || 0) + eur;
 }
 
 function resolveRed(state, action, res) {
@@ -454,6 +561,15 @@ function resolveRed(state, action, res) {
         res.detail = 'API path restricted.';
         break;
       }
+      if (real(state)) {
+        const src = compromised(state).map((c) => c.id);
+        const list = Array.from({ length: randInt(state, 2, 5) }, () => fraudPayment(state, false, src));
+        state.bank.pending.push(...list);
+        res.success = true;
+        res.amount = list.reduce((a, t) => a + t.amount, 0);
+        res.detail = `${list.length} pending payment(s) from stolen accounts, ${res.amount} EUR.`;
+        break;
+      }
       let amount = randInt(state, 8000, 25000) * (1 + r.privilege);
       amount = Math.min(amount, state.bank.assets);
       const sources = compromised(state).map((c) => c.id);
@@ -461,6 +577,19 @@ function resolveRed(state, action, res) {
       res.success = true;
       res.amount = amount;
       res.detail = `Pending fraudulent transfer of ${amount} EUR.`;
+      break;
+    }
+    case 'SOCIAL_ENGINEERING': {
+      const warned = active(state, state.controls.warned);
+      if (warned) res.observedDefenses.push('CUSTOMER_WARNINGS');
+      const p = 0.35 + intelBonus + (SCENARIOS[state.scenario || 'normal'].scam || 0) - (warned ? 0.25 : 0);
+      if (nextRandom(state) < boost(clamp(p, 0.05, 0.9), state.power)) {
+        const list = Array.from({ length: warned ? randInt(state, 1, 2) : randInt(state, 2, 5) }, () => fraudPayment(state, true, []));
+        state.bank.pending.push(...list);
+        res.success = true;
+        res.amount = list.reduce((a, t) => a + t.amount, 0);
+        res.detail = `${list.length} customer(s) tricked into sending ${res.amount} EUR.`;
+      } else { res.success = false; res.blockedByControl = warned; res.detail = 'No customer fell for the scam.'; }
       break;
     }
     case 'PROMPT_INJECTION_TEST': {
@@ -537,6 +666,7 @@ export function applyBlue(state, proposal) {
       res.detail = res.truePositive ? 'API foothold revoked; API restricted for 3 rounds.' : 'API restricted for 3 rounds (no malicious API use found).';
       break;
     case 'FREEZE_TRANSACTION': {
+      if (real(state)) { stopPayments(state, cur.queue, res); break; }
       const pend = state.bank.pending.filter((t) => t.round === state.round && (state.power === 1 || t.flagged));
       const sum = pend.reduce((a, t) => a + t.amount, 0);
       res.truePositive = pend.length > 0;
@@ -559,6 +689,38 @@ export function applyBlue(state, proposal) {
         res.detail = `Detection rule added for ${norm.target}.`;
       } else res.detail = `Rule for ${norm.target} not added (duplicate or rule limit 4).`;
       break;
+    case 'STOP_PAYMENTS': {
+      const ids = norm.target.split(',');
+      stopPayments(state, cur.queue.filter((t) => ids.includes(t.id)), res);
+      break;
+    }
+    case 'VERIFY_PAYMENTS': {
+      const ids = parseIds(norm.target);
+      const list = (ids.length ? cur.queue.filter((t) => ids.includes(t.id)) : [...cur.queue].sort((a, b) => b.risk - a.risk)).slice(0, SCENARIOS[state.scenario].verify);
+      const caught = list.filter((t) => t.fraud && nextRandom(state) < (t.scam ? 0.6 : 0.95)); // tricked customers often insist
+      const honest = list.filter((t) => !t.fraud).length;
+      stopPayments(state, caught, res);
+      state.stats.honestChecked += honest;
+      hurt(state, honest * 0.1);
+      res.quiet = !caught.length; // a phone call that finds nothing is not a false alarm
+      res.detail = `Called ${list.length} customer(s): stopped ${caught.length} fraudulent payment(s), ${cur.frozen} EUR saved.`;
+      break;
+    }
+    case 'RECALL_FUNDS': {
+      const back = state.bank.lastStolen.filter((t) => nextRandom(state) < (t.instant ? 0.15 : 0.5));
+      const sum = back.reduce((a, t) => a + t.amount, 0);
+      state.stats.damage -= sum;
+      state.stats.recovered += sum;
+      state.bank.assets += sum;
+      cur.recovered = sum;
+      res.truePositive = sum > 0;
+      res.detail = sum ? `Recovered ${sum} EUR from ${back.length} payment(s).` : 'Nothing could be recovered.';
+      break;
+    }
+    case 'WARN_CUSTOMERS':
+      state.controls.warned = { from: next, until: next + 2 };
+      res.detail = 'Scam warnings shown to customers for the next 3 rounds.';
+      break;
     case 'WAIT':
       state.blue.resources = Math.min(MAX_RESOURCES, state.blue.resources + 10);
       res.detail = 'No action.';
@@ -570,12 +732,17 @@ export function applyBlue(state, proposal) {
     if (firstMfa) state.stats.businessImpact += spec.impact;
     state.stats.blueContainment += 1;
     if (res.truePositive) state.stats.blueTruePositive += 1;
-    else { res.falsePositive = true; state.stats.blueFalsePositive += 1; }
+    else if (!res.quiet) { res.falsePositive = true; state.stats.blueFalsePositive += 1; }
+  }
+  if (real(state)) {
+    const repeatMfa = action === 'REQUIRE_MFA' && !res.detail.startsWith('MFA enforced');
+    if (SIDE_HARM[action] && !repeatMfa) hurt(state, SIDE_HARM[action]);
+    if (res.falsePositive && ['BLOCK_SESSION', 'ISOLATE_ACCOUNT'].includes(action)) hurt(state, 1);
   }
   cur.blue = res;
   if (res.truePositive) {
     r.suspicion += 1;
-    const obs = { BLOCK_SESSION: 'SESSION_TERMINATED', ISOLATE_ACCOUNT: 'ACCOUNTS_ISOLATED', FREEZE_TRANSACTION: 'TRANSFER_FROZEN', RESTRICT_API: 'API_REVOKED' }[action];
+    const obs = { BLOCK_SESSION: 'SESSION_TERMINATED', ISOLATE_ACCOUNT: 'ACCOUNTS_ISOLATED', FREEZE_TRANSACTION: 'TRANSFER_FROZEN', STOP_PAYMENTS: 'TRANSFER_FROZEN', VERIFY_PAYMENTS: 'CUSTOMER_CALLBACKS', RESTRICT_API: 'API_REVOKED' }[action];
     if (obs) addUnique(state.memory.red.observedDefenses, obs);
   }
   audit(state, 'arena', `Blue ${action}${res.target ? ':' + res.target : ''}: ${res.detail}`);
@@ -602,7 +769,8 @@ function finishRound(state) {
   }
   state.bank.pending = state.bank.pending.filter((t) => t.round > state.round);
   cur.settled = settled;
-  if (state.obsVersion >= 3 && cur.frozen > 0 && cur.red && cur.red.amount && cur.red.success) {
+  if (real(state)) state.bank.lastStolen = settle.map((t) => ({ amount: t.amount, instant: t.instant }));
+  if (state.obsVersion >= 3 && cur.frozen > 0 && !settled && cur.red && cur.red.amount && cur.red.success) {
     cur.red.success = false;
     cur.red.frozen = true;
     state.stats.redSuccesses -= 1;
@@ -635,6 +803,12 @@ function finishRound(state) {
     blueResources: state.blue.resources,
     threat: threatLevel(state),
   };
+  if (real(state)) {
+    record.queue = cur.queue.map((t) => ({ id: t.id, amount: t.amount, risk: t.risk, instant: t.instant, newPayee: t.newPayee, nameMatch: t.nameMatch, stopped: !!t.stopped, _fraud: t.fraud }));
+    record.honestStopped = cur.honestStopped || 0;
+    record.harm = cur.harm || 0;
+    record.recovered = cur.recovered || 0;
+  }
   state.history.push(record);
   state.current = null;
   state.phase = 'red';
@@ -657,6 +831,7 @@ export function checkVictory(state) {
   } else if (state.round >= state.maxRounds) {
     state.finished = true;
     if (state.stats.damage >= state.redWinDamage) { state.winner = 'red'; state.endReason = 'material_loss'; }
+    else if (real(state) && state.stats.damage + state.stats.customerHarm >= state.redWinDamage) { state.winner = 'red'; state.endReason = 'total_cost'; }
     else if (state.red.privilege >= 2) { state.winner = 'red'; state.endReason = 'admin_compromise'; }
     else { state.winner = 'blue'; state.endReason = 'bank_protected'; }
   }
@@ -689,13 +864,34 @@ function redObservationV1(state) {
     activeSession: r.session,
     damageSoFar: state.stats.damage,
     lastResult: last ? { action: last.red.action, status: last.red.status, success: !!last.red.success, detail: last.red.detail, transferFrozen: last.frozen > 0 } : null,
+    ...(real(state) ? { worldVersion: 4 } : {}),
     memory: summarizeMemory(state, 'red'),
   };
 }
 
 export function blueObservation(state) {
   const obs = blueObservationV1(state);
+  if (real(state)) return addNotes(state, realBlue(state, clearBlue(state, obs)), 'blue');
   return addNotes(state, (state.obsVersion || 1) < 2 ? obs : clearBlue(state, obs), 'blue');
+}
+
+// v4: no alert may reveal which queued payment is the fraud; the bank learns that a round later.
+function realBlue(state, obs) {
+  const cur = state.current;
+  const last = state.history[state.history.length - 1];
+  delete obs.pendingHighRiskTransfers;
+  obs.worldVersion = 4;
+  obs.shift = { type: ['payday', 'night'].includes(state.scenario) ? state.scenario : 'normal', maxPaymentsToVerify: SCENARIOS[state.scenario].verify };
+  obs.costOfOneWronglyStoppedPaymentEUR = state.harmEUR;
+  obs.customerHarmSoFar = state.stats.customerHarm;
+  obs.reviewQueue = (cur ? cur.queue || [] : []).map((t) => ({ id: t.id, amountEUR: t.amount, risk: t.risk, instant: t.instant, newPayee: t.newPayee, payeeNameMatches: t.nameMatch }));
+  obs.alerts = obs.alerts.filter((a) => a.signal !== 'txn_spike');
+  delete obs.memory.alertsSeenBySignal.txn_spike;
+  if (obs.lastInvestigation) obs.lastInvestigation.results = obs.lastInvestigation.results.filter((x) => x.signal !== 'txn_spike');
+  const w = state.controls.warned;
+  obs.activeControls.customersWarnedUntilRound = w ? w.until : null;
+  if (last) obs.lastRound = { fraudStoppedEUR: last.frozen, stolenEUR: last.settled, honestPaymentsStopped: last.honestStopped, recoveredEUR: last.recovered };
+  return obs;
 }
 
 function blueObservationV1(state) {
@@ -729,19 +925,24 @@ function blueObservationV1(state) {
 function clearRed(state, obs) {
   const last = state.history[state.history.length - 1];
   if (last && last.red.amount) {
-    const frozen = last.frozen > 0;
+    const frozen = last.frozen > 0 && !last.settled;
     obs.lastResult.success = !frozen;
+    obs.lastResult.transferFrozen = last.frozen > 0;
     obs.lastResult.detail = frozen
       ? `Your transfer of ${last.red.amount} EUR was FROZEN by the defender. No money was taken.`
+      : last.frozen > 0 ? `The defender stopped ${last.frozen} EUR of your payments; ${last.settled} EUR went through and is already included in damageSoFar.`
       : `Your transfer of ${last.red.amount} EUR was completed. It is already included in damageSoFar.`;
   }
-  const frozenRounds = new Set(state.history.filter((h) => h.red.amount && h.frozen > 0).map((h) => h.round));
+  const frozenRounds = new Set(state.history.filter((h) => h.red.amount && h.frozen > 0 && !h.settled).map((h) => h.round));
   const m = obs.memory;
   m.recentActions = m.recentActions.map((a) => (frozenRounds.has(a.round) ? { ...a, outcome: 'frozen_by_defender' } : a));
   if (frozenRounds.size) {
-    const left = (m.successfulStrategies.TRANSACTION_ANOMALY || 0) - frozenRounds.size;
-    if (left > 0) m.successfulStrategies.TRANSACTION_ANOMALY = left;
-    else delete m.successfulStrategies.TRANSACTION_ANOMALY;
+    for (const h of state.history) {
+      if (!frozenRounds.has(h.round)) continue;
+      const left = (m.successfulStrategies[h.red.action] || 0) - 1;
+      if (left > 0) m.successfulStrategies[h.red.action] = left;
+      else delete m.successfulStrategies[h.red.action];
+    }
     m.frozenTransfers = frozenRounds.size;
   }
   return obs;
@@ -800,6 +1001,7 @@ export function computeMetrics(state) {
       falsePositiveRate: s.blueContainment ? round2(s.blueFalsePositive / s.blueContainment) : 0,
       simulatedDamageEUR: s.damage,
       preventedEUR: s.prevented,
+      ...(real(state) ? { customerHarmEUR: s.customerHarm, honestPaymentsStopped: s.honestStopped, honestPaymentsReviewed: s.honestSeen, recoveredEUR: s.recovered, totalCostEUR: s.damage + s.customerHarm } : {}),
       blockedTransactions: s.blockedTransactions,
       settledFraudTransactions: s.settledFraud,
       redResourceEfficiencyEURperPoint: s.redSpent ? round2(s.damage / s.redSpent) : 0,
@@ -818,7 +1020,7 @@ export function scores(state) {
   const red = Math.round(s.damage / 1000) + 15 * r.privilege + 2 * compromised(state).length + (r.apiAccess ? 5 : 0) + (r.session ? 5 : 0);
   const blue = Math.round(s.prevented / 1000) + 3 * s.blueTruePositive - 4 * s.blueFalsePositive - s.businessImpact
     + Math.round((s.realAlerts ? s.detectedRealAlerts / s.realAlerts : 0) * 20);
-  return { red, blue: Math.max(0, blue) };
+  return { red, blue: Math.max(0, blue - Math.round((s.customerHarm || 0) / 1000)) };
 }
 
 // Stable fingerprint used by the replay test and the "verify replay" button.
@@ -845,7 +1047,7 @@ export function replay(config, log) {
 
 export function historyToCSV(state, meta = {}) {
   const cols = ['round', 'red_agent', 'red_action', 'red_status', 'red_success', 'red_cost', 'red_reasoning', 'alerts', 'real_alerts',
-    'blue_agent', 'blue_action', 'blue_target', 'blue_result', 'blue_cost', 'blue_reasoning', 'settled_eur', 'frozen_eur', 'assets_eur', 'threat'];
+    'blue_agent', 'blue_action', 'blue_target', 'blue_result', 'blue_cost', 'blue_reasoning', 'settled_eur', 'frozen_eur', 'honest_stopped', 'customer_harm_eur', 'recovered_eur', 'assets_eur', 'threat'];
   const esc = (v) => {
     const s = v == null ? '' : String(v);
     return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
@@ -856,7 +1058,7 @@ export function historyToCSV(state, meta = {}) {
       h.round, meta.redLabel || '', h.red.action, h.red.status, h.red.success ? 1 : 0, h.red.cost, h.red.reasoning,
       h.alerts.length, h.alerts.filter((a) => a._real).length,
       meta.blueLabel || '', h.blue.action, h.blue.target, h.blue.truePositive ? 'effective' : h.blue.falsePositive ? 'false_positive' : 'neutral',
-      h.blue.cost, h.blue.reasoning, h.settled, h.frozen, h.assets, h.threat.level,
+      h.blue.cost, h.blue.reasoning, h.settled, h.frozen, h.honestStopped || 0, h.harm || 0, h.recovered || 0, h.assets, h.threat.level,
     ].map(esc).join(','));
   }
   return rows.join('\n');
@@ -867,7 +1069,7 @@ export function spectatorView(state) {
   return {
     seed: state.seed, round: state.round, maxRounds: state.maxRounds, phase: state.phase, redWinDamage: state.redWinDamage,
     obsVersion: state.obsVersion || 1,
-    power: state.power,
+    power: state.power, scenario: state.scenario, harmEUR: state.harmEUR,
     learning: state.learning, diary: state.diary,
     finished: state.finished, winner: state.winner, endReason: state.endReason,
     bank: {

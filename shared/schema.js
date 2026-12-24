@@ -12,7 +12,7 @@ export function decisionSchema(role, learn = false) {
     required: ['action', 'target', 'reasoning'],
     properties: {
       action: { type: 'string', enum: actions },
-      target: { type: 'string', enum: role === 'red' ? [''] : ['', ...SIGNALS] },
+      target: role === 'red' ? { type: 'string', enum: [''] } : { type: 'string', maxLength: 80 },
       reasoning: { type: 'string', maxLength: 400 },
     },
   };
@@ -63,9 +63,13 @@ export function validateDecision(role, obj, learn = false) {
   // Only Blue's UPDATE_DETECTION_RULE uses a target. Some open models fill the field anyway; an unused
   // target has no effect, so it is dropped instead of costing the agent its turn.
   const needsTarget = role === 'blue' && obj.action === 'UPDATE_DETECTION_RULE';
-  let target = obj.target == null ? '' : obj.target;
-  if (!needsTarget) target = '';
-  else if (typeof target !== 'string' || !schema.properties.target.enum.includes(target)) errors.push('invalid_target');
+  const ids = role === 'blue' && Object.prototype.hasOwnProperty.call(BLUE_ACTIONS, obj.action) ? BLUE_ACTIONS[obj.action].idsTarget : null;
+  let target = obj.target == null ? '' : Array.isArray(obj.target) ? obj.target.join(',') : obj.target;
+  if (ids) {
+    target = [...new Set(String(target).toUpperCase().match(/P\d{1,2}/g) || [])].slice(0, 20).join(',');
+    if (!target && ids === 'required') errors.push('payment_ids_needed_in_target');
+  } else if (!needsTarget) target = '';
+  else if (typeof target !== 'string' || !SIGNALS.includes(target)) errors.push('invalid_target');
   if (typeof obj.reasoning !== 'string') errors.push('missing_reasoning');
   if (role === 'blue' && obj.action === 'UPDATE_DETECTION_RULE' && !SIGNALS.includes(target)) errors.push('rule_needs_signal_target');
   if (errors.length) return { ok: false, errors };

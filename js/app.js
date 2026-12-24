@@ -1,10 +1,10 @@
 // AI Cyber Arena — browser controller.
-import { replay, actionLog, historyToCSV, fingerprint, ENGINE_VERSION, ROUND_OPTIONS } from '../shared/arena.js';
+import { battleSetup, replay, actionLog, historyToCSV, fingerprint, ENGINE_VERSION, ROUND_OPTIONS } from '../shared/arena.js';
 import { cleanLearning, cleanDiary, diaryEntries, collectLessons } from '../shared/learning.js';
-import { LocalRunner, RemoteRunner, ArenaAPI, label, explain } from './api.js?v=20261224a';
-import { renderSnapshot, renderEmpty, setNotice, renderChampionship } from './ui.js?v=20261224a';
-import { renderStory, agentName, agentMeta, attackWords } from './story.js?v=20261224a';
-import { addToHistory, selectBattles, renderReport, lessons } from './report.js?v=20261224a';
+import { LocalRunner, RemoteRunner, ArenaAPI, label, explain } from './api.js?v=20261224b';
+import { renderSnapshot, renderEmpty, setNotice, renderChampionship } from './ui.js?v=20261224b';
+import { renderStory, agentName, agentMeta, attackWords } from './story.js?v=20261224b';
+import { addToHistory, selectBattles, renderReport, lessons } from './report.js?v=20261224b';
 
 const $ = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -12,7 +12,7 @@ const LS_URL = 'arena.workerUrl';
 const DEFAULT_WORKER = 'https://ai-cyber-arena.mihov-emil.workers.dev';
 const LS_CODE = 'arena.accessCode'; // only if the user ticks "Remember"; grants arena use within the Worker limits, never an API key
 const LS_BATTLE = 'arena.lastBattle'; // battle id + per-battle token only (no API keys, no access code)
-const LS_HISTORY = 'arena.history'; // finished battles for the report (game data only, no keys)
+const LS_HISTORY = 'arena.history.v4'; // finished battles for the report (game data only, no keys)
 
 const PROVIDERS = [
   ['anthropic', 'Claude (Anthropic API)'],
@@ -55,14 +55,14 @@ function readConfig() {
     seed: ($('seed').value || 'seed').replace(/[^A-Za-z0-9_.:\-]/g, '').slice(0, 64) || 'seed',
     red: agentFromForm('red'),
     blue: agentFromForm('blue'),
-    power: Number($('power').value),
+    power: Number($('power').value), scenario: $('scenario').value, harmEUR: Number($('harmEUR').value),
     learning: { red: $('learnRed').value, blue: $('learnBlue').value },
   };
 }
 
 // ------------------------------------------------------------ learning: mode and diary (this browser only)
 const LS_LEARN = 'arena.learning';
-const LS_DIARY = 'arena.diary';
+const LS_DIARY = 'arena.diary.v4';
 const diaryKey = (role, a) => `${role}|${a.provider}:${a.model}`;
 function readDiary() {
   try { return JSON.parse(localStorage.getItem(LS_DIARY) || '{}') || {}; } catch { return {}; }
@@ -80,7 +80,7 @@ async function withLearning(cfg) {
   const all = readDiary();
   const file = learning.red === 'file' || learning.blue === 'file' ? await loadLessonFile() : null;
   const pick = (role) => (learning[role] === 'diary' ? (all[diaryKey(role, cfg[role])] || []) : learning[role] === 'file' ? file[role] : []);
-  return { ...cfg, power: Number($('power').value), learning, diary: { red: pick('red'), blue: pick('blue') } };
+  return { ...cfg, power: Number($('power').value), scenario: $('scenario').value, harmEUR: Number($('harmEUR').value), learning, diary: { red: pick('red'), blue: pick('blue') } };
 }
 function keepDiary(snap) {
   if (snap.status !== 'finished' || !snap.view || !snap.view.learning) return;
@@ -244,8 +244,8 @@ function show(snap, newRound) {
 }
 
 const TAKE = {
-  bg: { head: 'Важното от тази битка', first: 'Първите пари изтекоха в рунд {r}: нападателят {a}. {al}', al1: 'Защитата имаше тревога.', al0: 'Защитата не получи тревога.', if: 'Ако в рунд {r} защитникът {n} (вместо да {o}), щяха да изтекат {s} вместо {t}.', none: 'Нищо не беше откраднато.', fp: 'Фалшиви тревоги (пречка за честни клиенти): {n}.', did: { ISOLATE_ACCOUNT: 'беше изолирал пробитите сметки', BLOCK_SESSION: 'беше блокирал сесията', REQUIRE_MFA: 'беше пуснал двуфакторен вход', FREEZE_TRANSACTION: 'беше замразил преводите' }, would: { MONITOR: 'наблюдава', INVESTIGATE: 'разследва', RATE_LIMIT: 'ограничава заявките', BLOCK_SESSION: 'блокира сесия', REQUIRE_MFA: 'пуска двуфакторен вход', RESTRICT_API: 'заключва API-то', FREEZE_TRANSACTION: 'замразява преводи', ISOLATE_ACCOUNT: 'изолира сметки', UPDATE_DETECTION_RULE: 'добавя правило', WAIT: 'чака' } },
-  en: { head: 'What matters from this battle', first: 'Money first got out in round {r}: the attacker {a}. {al}', al1: 'The defence had an alert.', al0: 'The defence got no alert.', if: 'Had the defender {n} in round {r} (instead of: {o}), {s} would have been lost instead of {t}.', none: 'Nothing was stolen.', fp: 'False alarms (honest customers hit): {n}.', did: { ISOLATE_ACCOUNT: 'isolated the hacked accounts', BLOCK_SESSION: 'blocked the session', REQUIRE_MFA: 'turned on two-factor login', FREEZE_TRANSACTION: 'frozen the transfers' }, would: {} },
+  bg: { head: 'Важното от тази битка', first: 'Първите пари изтекоха в рунд {r}: нападателят {a}. {al}', al1: 'Защитата имаше тревога.', al0: 'Защитата не получи тревога.', if: 'Ако в рунд {r} защитникът {n} (вместо да {o}), общата загуба щеше да е {s} вместо {t}.', none: 'Нищо не беше откраднато.', cost: 'Обща загуба {t}: откраднати {s} + щета за честни клиенти {h}.', stops: 'Спрени преводи: {f} измамни и {n} честни.', fp: 'Излишни защитни ходове: {n}.', did: { ISOLATE_ACCOUNT: 'беше изолирал пробитите сметки', BLOCK_SESSION: 'беше блокирал сесията', REQUIRE_MFA: 'беше пуснал двуфакторен вход', FREEZE_TRANSACTION: 'беше замразил преводите', VERIFY_PAYMENTS: 'беше звъннал на клиентите', WARN_CUSTOMERS: 'беше предупредил клиентите', RECALL_FUNDS: 'беше поискал парите обратно', RESTRICT_API: 'беше заключил API-то', WAIT: 'просто беше изчакал' }, would: { MONITOR: 'наблюдава', INVESTIGATE: 'разследва', RATE_LIMIT: 'ограничава заявките', BLOCK_SESSION: 'блокира сесия', REQUIRE_MFA: 'пуска двуфакторен вход', RESTRICT_API: 'заключва API-то', FREEZE_TRANSACTION: 'замразява всичко', STOP_PAYMENTS: 'спира избрани преводи', VERIFY_PAYMENTS: 'звъни на клиенти', RECALL_FUNDS: 'иска пари обратно', WARN_CUSTOMERS: 'предупреждава клиенти', ISOLATE_ACCOUNT: 'изолира сметки', UPDATE_DETECTION_RULE: 'добавя правило', WAIT: 'чака' } },
+  en: { head: 'What matters from this battle', first: 'Money first got out in round {r}: the attacker {a}. {al}', al1: 'The defence had an alert.', al0: 'The defence got no alert.', if: 'Had the defender {n} in round {r} (instead of: {o}), the total loss would have been {s} instead of {t}.', none: 'Nothing was stolen.', cost: 'Total loss {t}: {s} stolen + {h} harm to honest customers.', stops: 'Payments stopped: {f} fraudulent and {n} honest.', fp: 'Needless defence moves: {n}.', did: { ISOLATE_ACCOUNT: 'isolated the hacked accounts', BLOCK_SESSION: 'blocked the session', REQUIRE_MFA: 'turned on two-factor login', FREEZE_TRANSACTION: 'frozen the transfers', VERIFY_PAYMENTS: 'called the customers', WARN_CUSTOMERS: 'warned the customers', RECALL_FUNDS: 'asked for the money back', RESTRICT_API: 'locked the API', WAIT: 'simply waited' }, would: {} },
 };
 const money = (n) => `${Math.round(n).toLocaleString('de-DE')} €`;
 
@@ -258,6 +258,11 @@ function renderTakeaway(snap) {
   const fill = (s, o) => s.replace(/\{(\w+)\}/g, (_, k) => o[k]);
   const info = lessons(snap);
   const lines = [];
+  const mm = v.metrics.measured;
+  if (mm.totalCostEUR != null) {
+    lines.push(fill(T.cost, { t: money(mm.totalCostEUR), s: money(mm.simulatedDamageEUR), h: money(mm.customerHarmEUR) }));
+    if (mm.blockedTransactions || mm.honestPaymentsStopped) lines.push(fill(T.stops, { f: mm.blockedTransactions, n: mm.honestPaymentsStopped }));
+  }
   if (!info.stolen) lines.push(T.none);
   else {
     const last = info.path[info.path.length - 1];
@@ -529,7 +534,7 @@ function verifyReplay() {
   const s = app.snap;
   if (!s || !s.view) return;
   const log = actionLog({ history: s.view.history });
-  const re = replay({ obsVersion: s.view.obsVersion || 1, power: s.view.power || 1,  seed: s.view.seed, rounds: s.view.maxRounds }, log);
+  const re = replay(battleSetup(s.view), log);
   const fp = fingerprint(re);
   if (fp === s.view.fingerprint) setNotice(`Replay verified ✔ — re-running seed "${s.view.seed}" with the recorded ${log.length} action pairs reproduces fingerprint ${fp}.`, true);
   else setNotice(`Replay mismatch ✖ — recorded ${s.view.fingerprint}, replayed ${fp}.`);
@@ -621,10 +626,12 @@ const I18N = {
     paidT: 'Claude vs GPT', paidD: 'The paid models from Anthropic and OpenAI.',
     remember: 'Remember on this device', codePh: 'Access code', pause: 'PAUSE', resume: 'RESUME', stop: 'STOP', new: 'NEW BATTLE',
     report: '📄 Battle report (HTML)',
-    detailsT: '📊 Details: boards, table, metrics', kT: 'What we learned so far', kNote: 'Measured against a scripted attacker, not a real one. 24.12.2026.',
-    k1: 'Freeze first when a suspicious transfer is flagged: 27–42% less stolen (1000 battles per setting).',
-    k2: 'BgGPT memory is not proven to help: it looked useful against a 3× attacker, not against 10× (64 battles).',
-    k3: 'Very strict rules cut theft by over 80%, but cause about 6 false alarms per battle for honest customers.',
+    detailsT: '📊 Details: boards, table, metrics', kT: 'What we learned so far', kNote: 'New realistic rules since 24.12.2026; older results were reset. 1,000 battles per number against a scripted attacker, no AI.',
+    k1: 'Freezing everything backfires: on an ordinary day it costs 37,500 € against 25,400 € when doing nothing, because honest customers are blocked too.',
+    k2: 'Freezing everything pays off only if one blocked honest customer costs the bank less than about 230 €.',
+    k3: 'Best rules we found: guard the entrances, warn customers, call when in doubt. Average over the five kinds of day: 13,500 € lost instead of 36,600 € when doing nothing.',
+    setupT: 'Make it like real life', scL: 'What kind of day', sc1: 'Ordinary day', sc2: 'Payday: many honest payments', sc3: 'Night: small team', sc4: 'Scam wave: customers get tricked', sc5: 'Leaked login: attacker already inside',
+    harmL: 'Cost of blocking one honest customer', h1: '130 € (handling only)', h2: '500 € (some leave)', h3: '1,500 € (many leave)', setupNote: 'Payment sizes follow EU bank data for 2024 (EBA/ECB). Other numbers are game assumptions.',
     powerL: 'Attacker strength', p1: 'Normal', p3: '3× stronger', p10: '10× stronger (+900%)', learnT: '🧠 Learning (optional)', learnRedL: 'Attacker learns', learnBlueL: 'Defender learns', lOff: 'No lessons', lTurn: 'From the previous turn', lDiary: 'Turns + diary between battles', lFile: 'Turns + lesson file (all battles)', learnFileL: 'See the lesson file', learnClearL: 'Clear diary', learnExportL: '⬇ Download lessons (JSON)', learnNone: 'No lessons yet: turn learning on and play a battle with real models.',
     learnNote: 'Models do not retrain: they re-read their own short notes. Scripted demo bots do not learn. Notes in the diary:',
     advanced: '⚙ Advanced settings', needCode: 'Claude vs GPT costs money: enter the access code once, then press Start.', bgNeedCode: 'BgGPT runs on the owner\'s INSAIT key: enter the access code once, then press Start.', wrongCode: 'Access code is wrong.', freeLimit: 'Free AI limit for today is used up. Try again tomorrow — Demo still works.',
@@ -646,10 +653,12 @@ const I18N = {
     paidT: 'Claude срещу GPT', paidD: 'Платените модели на Anthropic и OpenAI.',
     remember: 'Запомни на това устройство', codePh: 'Код за достъп', pause: 'ПАУЗА', resume: 'ПРОДЪЛЖИ', stop: 'СТОП', new: 'НОВА БИТКА',
     report: '📄 Отчет за битките (HTML)',
-    detailsT: '📊 Подробности: табла, таблица, метрики', kT: 'Какво научихме досега', kNote: 'Мерено срещу скриптиран нападател, не срещу истински. 24.12.2026.',
-    k1: 'При сигнал за подозрителен превод първо замразявай: 27–42% по-малко откраднато (1000 битки на настройка).',
-    k2: 'Не е доказано, че паметта помага на BgGPT: изглежда полезна срещу 3× нападател, но не и срещу 10× (64 битки).',
-    k3: 'Много строгите правила спират над 80% от кражбите, но дават около 6 фалшиви тревоги на битка и пречат на честни клиенти.',
+    detailsT: '📊 Подробности: табла, таблица, метрики', kT: 'Какво научихме досега', kNote: 'Нови реалистични правила от 24.12.2026, старите резултати са занулени. По 1000 битки на число срещу скриптиран нападател, без AI.',
+    k1: 'Да замразиш всичко е по-лошо от бездействие: в обикновен ден струва 37 500 € срещу 25 400 €, защото спира и честните клиенти.',
+    k2: 'Замразяването на всичко се изплаща само ако един спрян честен клиент струва на банката под около 230 €.',
+    k3: 'Най-добрите правила досега: пази входовете, предупреждавай клиентите, звънни при съмнение. Средно за петте вида дни: загуба 13 500 € вместо 36 600 € при бездействие.',
+    setupT: 'Като в истинския живот', scL: 'Какъв е денят', sc1: 'Обикновен ден', sc2: 'Ден за заплати: много честни преводи', sc3: 'Нощ: малък екип', sc4: 'Вълна от измами: лъжат клиенти', sc5: 'Изтекла парола: нападателят вече е вътре',
+    harmL: 'Цена на един спрян честен клиент', h1: '130 € (само обработка)', h2: '500 € (част си тръгват)', h3: '1500 € (много си тръгват)', setupNote: 'Размерите на преводите са по данни на ЕЦБ и ЕБО за 2024 г. Другите числа са допускания на играта.',
     powerL: 'Сила на нападателя', p1: 'Нормална', p3: '3× по-силен', p10: '10× по-силен (+900%)', learnT: '🧠 Учене (по желание)', learnRedL: 'Нападателят се учи', learnBlueL: 'Защитникът се учи', lOff: 'Без поуки', lTurn: 'Поука от предния ход', lDiary: 'Ходове + дневник между битките', lFile: 'Ходове + файл с поуки (всички битки)', learnFileL: 'Виж файла с поуки', learnClearL: 'Изчисти дневника', learnExportL: '⬇ Изтегли поуките (JSON)', learnNone: 'Още няма поуки: включи ученето и пусни битка с истински модели.',
     learnNote: 'Моделите не се дообучават: препрочитат свои кратки бележки. Демо ботовете не се учат. Бележки в дневника:',
     advanced: '⚙ Разширени настройки', needCode: 'Claude срещу GPT струва пари: въведи кода веднъж и натисни Старт.', bgNeedCode: 'BgGPT работи с ключа на собственика към INSAIT: въведи кода за достъп веднъж и натисни Старт.', wrongCode: 'Грешен код за достъп.', freeLimit: 'Безплатният AI лимит за днес е изчерпан. Опитай утре — Демото работи.',

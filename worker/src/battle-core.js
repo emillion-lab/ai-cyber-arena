@@ -43,7 +43,7 @@ export class BattleCore {
 
   async init({ id, config, tokenHash }) {
     if (await this.load()) return json({ error: 'exists' }, 409);
-    const state = createBattle({ seed: config.seed, rounds: config.rounds, learning: config.learning, diary: config.diary, power: config.power });
+    const state = createBattle({ seed: config.seed, rounds: config.rounds, learning: config.learning, diary: config.diary, power: config.power, scenario: config.scenario, harmEUR: config.harmEUR });
     const rec = {
       id, config, tokenHash, state,
       status: 'ready', // ready | running | paused | stopped | finished

@@ -7,7 +7,7 @@
 import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { createBattle, startRound, applyRed, applyBlue, redObservation, blueObservation, fingerprint } from '../shared/arena.js';
 import { demoRed } from '../shared/demo-agents.js';
-import { setLesson, cleanDiary, diaryEntries } from '../shared/learning.js';
+import { setLesson, cleanDiary } from '../shared/learning.js';
 import { decide } from '../worker/src/agents.js';
 import { readConfig } from '../worker/src/config.js';
 
@@ -15,8 +15,9 @@ const MOCK = process.env.MOCK === '1';
 const MODEL = process.env.MODEL || 'BgGPT-4-G4-31B';
 const SEEDS = Math.max(1, Math.min(30, Number(process.env.SEEDS) || 8));
 const ROUNDS = 10;
-const POWERS = [3, 10];
-const CONDITIONS = ['off', 'turn', 'diary', 'file'];
+const POWER = [1, 3, 10].includes(Number(process.env.POWER)) ? Number(process.env.POWER) : 3;
+const DAYS = ['normal', 'payday', 'scam_wave'];
+const CONDITIONS = ['off', 'turn', 'file'];
 const GAP = MOCK ? 0 : 6500; // stays under the provider's requests-per-minute limit
 const OUT = process.env.OUT_DIR || 'benchmark-results';
 const env = { BGGPT_API_KEY: MOCK ? 'mock' : process.env.BGGPT_API_KEY };
@@ -42,8 +43,8 @@ async function ask(state) {
   }
 }
 
-async function battle(seed, power, condition, diary) {
-  const state = createBattle({ seed, rounds: ROUNDS, power, learning: { red: 'off', blue: condition }, diary: { red: [], blue: condition === 'file' ? file.blue : condition === 'diary' ? diary : [] } });
+async function battle(seed, scenario, condition) {
+  const state = createBattle({ seed, rounds: ROUNDS, power: POWER, scenario, learning: { red: 'off', blue: condition }, diary: { red: [], blue: condition === 'file' ? file.blue : [] } });
   const turns = [];
   while (!state.finished) {
     startRound(state);
@@ -51,49 +52,47 @@ async function battle(seed, power, condition, diary) {
     const r = await ask(state);
     const h = applyBlue(state, r.proposal);
     setLesson(state, 'blue', r.proposal.lesson);
-    turns.push({ round: h.round, red: h.red.action, redSuccess: !!h.red.success, alerts: h.alerts.map((a) => a.signal + (a._real ? '' : ' (noise)')), blue: h.blue.action, target: h.blue.target || '', reasoning: h.blue.reasoning, lesson: h.blue.lesson || '', unreadable: r.source !== 'llm', stolen: h.settled, frozen: h.frozen });
+    turns.push({ round: h.round, red: h.red.action, redSuccess: !!h.red.success, alerts: h.alerts.map((a) => a.signal + (a._real ? '' : ' (noise)')), blue: h.blue.action, target: h.blue.target || '', reasoning: h.blue.reasoning, lesson: h.blue.lesson || '', unreadable: r.source !== 'llm', stolen: h.settled, frozen: h.frozen, honestStopped: h.honestStopped, harm: h.harm, recovered: h.recovered, queue: h.queue });
   }
   const s = state.stats;
-  return { seed, power, condition, stolen: s.damage, stoppedEUR: s.prevented, falsePositives: s.blueFalsePositive, containments: s.blueContainment, businessImpact: s.businessImpact, winner: state.winner, fingerprint: fingerprint(state), notesAtStart: state.diary.blue, turns, view: { history: state.history, winner: state.winner } };
+  return { seed, power: POWER, scenario, condition, totalCost: s.damage + s.customerHarm, stolen: s.damage, customerHarm: s.customerHarm, honestStopped: s.honestStopped, honestSeen: s.honestSeen, recovered: s.recovered, stoppedEUR: s.prevented, falsePositives: s.blueFalsePositive, containments: s.blueContainment, businessImpact: s.businessImpact, winner: state.winner, fingerprint: fingerprint(state), notesAtStart: state.diary.blue, turns, view: { history: state.history, winner: state.winner } };
 }
 
 const mean = (a) => (a.length ? Math.round(a.reduce((x, y) => x + y, 0) / a.length) : 0);
 function summary(done, note) {
   const lines = [`# Defender learning benchmark`, ``, `Defender: ${MODEL}${MOCK ? ' (MOCK: no model was called)' : ''}. Attacker: scripted bot (not a language model). ${ROUNDS} rounds, ${SEEDS} seeds.`, note, ``];
-  for (const power of POWERS) {
-    lines.push(`## Attacker x${power}`, ``, `| Defender memory | Battles | Avg stolen EUR | Battles with a breach | Avg false positives | Better / worse than no memory (same seed) |`, `|---|---|---|---|---|---|`);
+  for (const day of DAYS) {
+    lines.push(`## Day: ${day} (attacker x${POWER})`, ``, `| Defender memory | Battles | Avg total loss EUR | Avg stolen EUR | Avg honest payments stopped | Better / worse than no memory (same seed) |`, `|---|---|---|---|---|---|`);
     for (const c of CONDITIONS) {
-      const set = done.filter((b) => b.power === power && b.condition === c);
+      const set = done.filter((b) => b.scenario === day && b.condition === c);
       let better = 0; let worse = 0;
       for (const b of set) {
-        const base = done.find((x) => x.power === power && x.condition === 'off' && x.seed === b.seed);
-        if (base && b.stolen < base.stolen) better++;
-        if (base && b.stolen > base.stolen) worse++;
+        const base = done.find((x) => x.scenario === day && x.condition === 'off' && x.seed === b.seed);
+        if (base && b.totalCost < base.totalCost) better++;
+        if (base && b.totalCost > base.totalCost) worse++;
       }
-      lines.push(`| ${c} | ${set.length} | ${mean(set.map((b) => b.stolen))} | ${set.filter((b) => b.stolen > 0).length} | ${(set.reduce((a, b) => a + b.falsePositives, 0) / (set.length || 1)).toFixed(1)} | ${c === 'off' ? '-' : `${better} / ${worse}`} |`);
+      lines.push(`| ${c} | ${set.length} | ${mean(set.map((b) => b.totalCost))} | ${mean(set.map((b) => b.stolen))} | ${(set.reduce((a, b) => a + b.honestStopped, 0) / (set.length || 1)).toFixed(1)} | ${c === 'off' ? '-' : `${better} / ${worse}`} |`);
     }
     lines.push(``);
   }
-  lines.push(`A small sample: read it as an indication, not proof. "diary" carries notes from one seed to the next, so compare its early and late battles.`);
+  lines.push(`A small sample: read it as an indication, not proof.`);
   return lines.join('\n') + '\n';
 }
 
 mkdirSync(OUT, { recursive: true });
 const done = [];
-const diaries = { 3: [], 10: [] };
 function save(note) {
   writeFileSync(`${OUT}/benchmark.json`, JSON.stringify({ model: MODEL, mock: MOCK, rounds: ROUNDS, seeds: SEEDS, usage, note, battles: done.map(({ view, ...b }) => b) }, null, 1));
   writeFileSync(`${OUT}/benchmark.md`, summary(done, note));
 }
-const total = SEEDS * POWERS.length * CONDITIONS.length;
+const total = SEEDS * DAYS.length * CONDITIONS.length;
 try {
   for (let i = 1; i <= SEEDS; i++) {
-    for (const power of POWERS) {
+    for (const day of DAYS) {
       for (const condition of CONDITIONS) {
-        const b = await battle(`bench-${i}`, power, condition, diaries[power]);
-        if (condition === 'diary') diaries[power] = cleanDiary({ blue: [...diaries[power], ...diaryEntries(b.view, 'blue')] }).blue;
+        const b = await battle(`bench-${i}`, day, condition);
         done.push(b);
-        console.log(`${done.length}/${total} seed=${i} x${power} ${condition}: stolen ${b.stolen}`);
+        console.log(`${done.length}/${total} seed=${i} ${day} ${condition}: total loss ${b.totalCost}`);
         save(`Incomplete run: ${done.length} of ${total} battles.`);
       }
     }

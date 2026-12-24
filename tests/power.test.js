@@ -4,7 +4,7 @@ import { createBattle, startRound, applyRed, applyBlue, cleanPower, fingerprint 
 import { buildPrompt } from '../shared/prompt.js';
 
 const run = (power, seed) => {
-  const s = createBattle({ seed, rounds: 10, power });
+  const s = createBattle({ seed, rounds: 10, power, obsVersion: 3 });
   while (!s.finished) { startRound(s); applyRed(s, { action: s.round < 2 ? 'RECON' : s.round % 2 ? 'API_PROBE' : 'TRANSACTION_ANOMALY' }); applyBlue(s, { action: 'FREEZE_TRANSACTION' }); }
   return s;
 };

@@ -1,21 +1,19 @@
 {
   "format": "ai-cyber-arena-lesson-file/1",
-  "updated": "2026-12-23",
-  "basis": "17 recorded battles replayed by the engine: 16 from the defender tournament of 2026-12-18 (scripted attacker) and 1 BgGPT vs Mistral battle of 2026-12-23. Only 2-3 seeds, so these are hints, not proven rules.",
+  "updated": "2026-12-24",
+  "basis": "New realistic rules (v4). Blue rules come from comparing scripted defenders over 1000 battles per setting against one scripted attacker, 500 EUR per wrongly stopped customer. A real or AI attacker may behave differently: hints, not proven rules.",
   "blue": [
-    "Act on the cause early: in all 11 recorded battles with losses, one well-timed ISOLATE_ACCOUNT, BLOCK_SESSION or REQUIRE_MFA would have kept losses at 0 EUR.",
-    "An authentication pressure alert is the early warning. Secure the accounts then (REQUIRE_MFA or ISOLATE_ACCOUNT) instead of waiting for a transfer.",
-    "FREEZE_TRANSACTION worked 22 of 22 times, but it only stops this round. Freezing alone saved all money in just 6 of 11 battles: also remove the attacker's access.",
-    "MONITOR and INVESTIGATE never stopped anything by themselves. When a real-looking alert is in front of you, follow up with containment.",
-    "BLOCK_SESSION was a false positive 16 of 32 times. Use it when a session alert or earlier account pressure supports it, not by reflex.",
-    "Some transfers raise no alert (5 of 25 completed ones). Do not treat a quiet round as safe after accounts were pressured."
+    "Do not freeze the whole queue: most queued payments are honest. Freezing everything every round cost more than doing nothing.",
+    "Stop only payments with two warning signs together (new payee AND name mismatch, or very high risk), or call those customers with VERIFY_PAYMENTS.",
+    "Guard the entrances: answer api_errors with RESTRICT_API, and failed_logins or session_anomaly with ISOLATE_ACCOUNT, before money moves.",
+    "Keep WARN_CUSTOMERS active when customers are being tricked. MFA does not stop a customer who sends the money willingly.",
+    "After a round with several thousand EUR stolen, RECALL_FUNDS in the very next round can bring part of it back.",
+    "Add the txn_spike detection rule only if you will act on the queue: it catches more fraud and also flags more honest payments."
   ],
   "red": [
-    "Only completed transfers bring money. Every other action is preparation for one.",
-    "Most transfers are flagged (42 of 47) and a freeze stops them. Do not expect repeated transfers to pass while the defender is freezing.",
-    "RECON raised no alert in 17 of 17 uses: it is a safe way to prepare.",
-    "PRIVILEGE_TEST failed 6 of 6 times and was detected every time. API_PROBE worked only 1 of 5. Avoid them without a clear reason.",
-    "Authentication pressure works (17 of 19) but is almost always detected (18 alerts in 19). Expect the defender to react right after it.",
-    "SESSION_ABUSE_TEST succeeded 27 of 69 times and was often alerted. Do not repeat it blindly after it fails."
+    "Tricking customers needs no way in and MFA does not stop it. Warnings do reduce it.",
+    "Accounts and API footholds give larger payments once privileges grow, but they raise alerts.",
+    "If warnings appear, switch to logins or the API; if those are guarded, switch back later when warnings expire.",
+    "Many honest payments in the queue hide yours: a defender who freezes everything hurts the bank too."
   ]
 }

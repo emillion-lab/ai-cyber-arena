@@ -59,7 +59,7 @@ test('phase order is enforced (blue cannot act before red)', () => {
 });
 
 test('freeze in the same round contains the pending transfer (timing rule)', () => {
-  const s = createBattle({ seed: 'f' });
+  const s = createBattle({ seed: 'f', obsVersion: 3 });
   s.red.privilege = 1; // precondition for TRANSACTION_ANOMALY
   startRound(s);
   const r = applyRed(s, { action: 'TRANSACTION_ANOMALY' });
@@ -183,7 +183,7 @@ test('CSV export escapes fields and has one row per round', () => {
   runRound(s, (o) => ({ ...ag.red(o), reasoning: 'has, comma "quote"\nnewline' }), ag.blue);
   const csv = historyToCSV(s, { redLabel: 'R', blueLabel: 'B' });
   assert.ok(csv.includes('"has, comma ""quote""\nnewline"'));
-  assert.equal(csv.split('\n')[0].split(',').length, 19);
+  assert.equal(csv.split('\n')[0].split(',').length, 22);
 });
 
 test('demo agents use the engine RNG only through state and stay deterministic', () => {

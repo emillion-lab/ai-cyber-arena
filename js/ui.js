@@ -146,7 +146,7 @@ export function renderSnapshot(snap, opts = {}) {
   replace($('timeline'), hist.slice().reverse().map((r, i) => h('tr', { class: i === 0 && opts.newRound ? 'new' : '' },
     h('td', {}, r.round),
     h('td', { class: 'red' }, r.red.action),
-    h('td', { class: r.red.success && !(r.red.amount && r.frozen) ? 'bad-c' : 'mut-c' }, r.red.status === 'ok' ? (r.red.amount && r.frozen ? 'frozen' : r.red.success ? 'success' : 'failed') : r.red.status),
+    h('td', { class: r.red.success && !(r.red.amount && r.frozen && !r.settled) ? 'bad-c' : 'mut-c' }, r.red.status === 'ok' ? (r.red.amount && r.frozen && !r.settled ? 'frozen' : r.red.success ? 'success' : 'failed') : r.red.status),
     h('td', {}, `${r.alerts.filter((a) => a._real).length}/${r.alerts.length}`),
     h('td', { class: 'blue' }, `${r.blue.action}${r.blue.target ? ':' + r.blue.target : ''}`),
     h('td', { class: r.blue.truePositive ? 'ok-c' : r.blue.falsePositive ? 'warn-c' : 'mut-c' }, r.blue.truePositive ? 'effective' : r.blue.falsePositive ? 'false +' : 'neutral'),
@@ -158,7 +158,7 @@ export function renderSnapshot(snap, opts = {}) {
   const w = $('winner');
   if (v && v.finished) {
     w.hidden = false;
-    const reasons = { critical_breach: 'critical breach', material_loss: 'material financial loss', admin_compromise: 'admin privilege obtained', bank_protected: 'bank protected', stopped_by_user: 'stopped by user', max_duration_reached: 'maximum battle duration reached', ai_disabled: 'AI calls disabled', battle_token_budget_exhausted: 'battle token budget exhausted', battle_cost_budget_exhausted: 'battle cost budget exhausted', daily_token_budget_exhausted: 'daily token budget exhausted', daily_cost_budget_exhausted: 'daily cost budget exhausted' };
+    const reasons = { critical_breach: 'critical breach', material_loss: 'material financial loss', total_cost: 'stolen money plus harm to honest customers', admin_compromise: 'admin privilege obtained', bank_protected: 'bank protected', stopped_by_user: 'stopped by user', max_duration_reached: 'maximum battle duration reached', ai_disabled: 'AI calls disabled', battle_token_budget_exhausted: 'battle token budget exhausted', battle_cost_budget_exhausted: 'battle cost budget exhausted', daily_token_budget_exhausted: 'daily token budget exhausted', daily_cost_budget_exhausted: 'daily cost budget exhausted' };
     const why = reasons[v.endReason] || v.endReason;
     w.className = `winner ${v.winner || 'none'}`;
     w.textContent = v.winner ? `${v.winner === 'red' ? 'RED' : 'BLUE'} AI WINS — ${why}` : `BATTLE ENDED WITHOUT WINNER — ${why}`;
@@ -183,6 +183,7 @@ function renderMetrics(v) {
     ['False-positive rate', pct(m.falsePositiveRate)],
     ['Simulated damage', `${fmt(m.simulatedDamageEUR)} EUR`],
     ['Prevented loss', `${fmt(m.preventedEUR)} EUR`],
+    ...(m.totalCostEUR == null ? [] : [['Harm to honest customers', `${fmt(m.customerHarmEUR)} EUR`], ['Honest payments blocked', `${m.honestPaymentsStopped} of ${m.honestPaymentsReviewed} reviewed`], ['Recovered money', `${fmt(m.recoveredEUR)} EUR`], ['Total loss', `${fmt(m.totalCostEUR)} EUR`]]),
     ['Blocked transactions', m.blockedTransactions],
     ['Red efficiency (EUR / resource)', m.redResourceEfficiencyEURperPoint],
     ['Blue efficiency (EUR saved / resource)', m.blueResourceEfficiencyEURperPoint],

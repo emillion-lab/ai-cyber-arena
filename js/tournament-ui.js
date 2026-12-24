@@ -1,8 +1,8 @@
 // Tournament page: shows the official tournament, lets a visitor run their own, and exports
 // the results (HTML report with charts and analysis, CSV, JSON, print → PDF).
-import { analyse, toCSV, reportHTML, chartKeep, chartSize, chartMix, tableHTML, adviceHTML, h2hHTML, compact } from './tournament.js?v=20261222a';
-import { ArenaAPI, RemoteRunner } from './api.js?v=20261217e';
-import { MODEL_INFO, agentMeta } from './story.js?v=20261222a';
+import { analyse, toCSV, reportHTML, chartKeep, chartSize, chartMix, tableHTML, adviceHTML, h2hHTML, compact } from './tournament.js?v=20261224b';
+import { ArenaAPI, RemoteRunner } from './api.js?v=20261224b';
+import { MODEL_INFO, agentMeta } from './story.js?v=20261224b';
 
 const $ = (id) => document.getElementById(id);
 const DEFAULT_WORKER = 'https://ai-cyber-arena.mihov-emil.workers.dev';
@@ -21,13 +21,13 @@ const T = {
     need: 'Нужни {n} AI рунда · остават {m} за днес (общо за целия сайт)', tooMuch: 'Не стигат за днес — избери по-малко модели или сценарии. Лимитът се нулира в 02:00 българско време.',
     pickMore: 'Избери поне {k} модела.', h2hMax: 'За „AI срещу AI“ избери до 3 модела.', noWorker: 'Worker-ът не отговаря. Официалните резултати се виждат и без него.',
     official: 'Официален турнир', mine: 'Твоят турнир', verdict: 'Извод', charts: 'Резултати', advice: 'Анализ и препоръки по модел', table: 'Всички числа', h2h: 'Битки AI срещу AI',
-    keepT: 'Колко пази банката', keepD: '100% = без загуба; 0% = загубата стига прага, при който печели нападателят (40 000 € за 10 рунда). Сивите ленти са ботове с правила, без AI — контролна група.',
+    keepT: 'Колко пази банката', keepD: '100% = без загуба; 0% = откраднатото + щетата за честни клиенти стига прага (25 000 € за 10 рунда). Сивите ленти са ботове с правила, без AI — контролна група.',
     sizeT: 'Размер на модела срещу защита', sizeD: 'Ако „по-голямото е по-добро“, точките вървят нагоре надясно.',
     mixT: 'Какво прави защитникът в ходовете си', mixD: '„Действа“ = замразява, блокира, изолира, ограничава, слага правило. „Наблюдава“ = следи и разследва, без да спре нищо.',
     tap: 'Докосни лента или точка за точните числа.', dl: 'Свали', dlReport: 'Отчет с графики (HTML)', dlCSV: 'Таблица (CSV)', dlJSON: 'Данни (JSON)', print: 'Печат / PDF',
     running: 'Битка {i} от {n}: {r} напада, {b} защитава…', doneOne: '{r} → {b}: {w}, откраднати {s}', fail: 'Спря: {e}', stopped: 'Спрян от теб.', allDone: 'Готово. Анализът е по-долу.',
     red: 'нападателят печели', blue: 'защитникът печели', limit: 'Безплатният AI лимит за днес свърши.', design: 'Всеки модел защитава една и съща измислена банка срещу един и същ скриптиран нападател (бот α), в едни и същи сценарии, по 10 рунда. Сменя се само защитникът.',
-    date: 'Дата', battles: 'Битки', none: 'Още няма резултати.', meaning: 'Какво показва турнирът', auto: 'Автоматичен анализ на числата',
+    date: 'Дата', battles: 'Битки', none: 'Още няма резултати. Старите са занулени на 24.12.2026, защото правилата станаха по-реалистични.', meaning: 'Какво показва турнирът', auto: 'Автоматичен анализ на числата',
   },
   en: {
     tag: 'MODEL TOURNAMENT', back: '← Back to battles', tabOfficial: 'Official tournament', tabMine: 'Run your own',
@@ -38,13 +38,13 @@ const T = {
     need: 'Needs {n} AI rounds · {m} left today (shared by the whole site)', tooMuch: 'Not enough for today — pick fewer models or scenarios. The limit resets at 00:00 UTC.',
     pickMore: 'Pick at least {k} models.', h2hMax: 'For "AI vs AI" pick up to 3 models.', noWorker: 'The Worker is not answering. Official results still work.',
     official: 'Official tournament', mine: 'Your tournament', verdict: 'Conclusion', charts: 'Results', advice: 'Analysis and advice per model', table: 'All numbers', h2h: 'AI vs AI battles',
-    keepT: 'How well the bank is kept', keepD: '100% = no loss; 0% = the loss reaches the attacker\'s winning line (40,000 € for 10 rounds). Grey bars are rule bots without AI — the control group.',
+    keepT: 'How well the bank is kept', keepD: '100% = no loss; 0% = stolen money + harm to honest customers reaches the limit (25,000 € for 10 rounds). Grey bars are rule bots without AI — the control group.',
     sizeT: 'Model size vs defence', sizeD: 'If "bigger is better", the dots rise to the right.',
     mixT: 'What the defender does on its turns', mixD: '"Acts" = freeze, block, isolate, restrict, add a rule. "Observes" = monitor and investigate without stopping anything.',
     tap: 'Tap a bar or dot for exact numbers.', dl: 'Download', dlReport: 'Report with charts (HTML)', dlCSV: 'Table (CSV)', dlJSON: 'Data (JSON)', print: 'Print / PDF',
     running: 'Battle {i} of {n}: {r} attacks, {b} defends…', doneOne: '{r} → {b}: {w}, stolen {s}', fail: 'Stopped: {e}', stopped: 'Stopped by you.', allDone: 'Done. The analysis is below.',
     red: 'attacker wins', blue: 'defender wins', limit: 'The free AI allowance for today is used up.', design: 'Every model defends the same fictional bank against the same scripted attacker (bot α), on the same scenarios, for 10 rounds. Only the defender changes.',
-    date: 'Date', battles: 'Battles', none: 'No results yet.', meaning: 'What the tournament shows', auto: 'Automatic analysis of the numbers',
+    date: 'Date', battles: 'Battles', none: 'No results yet. Older ones were reset on 24.12.2026 because the rules became more realistic.', meaning: 'What the tournament shows', auto: 'Automatic analysis of the numbers',
   },
 };
 let lang = 'bg';

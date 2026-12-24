@@ -51,7 +51,15 @@ speed · CHAMPIONSHIP · EXPORT JSON · EXPORT CSV · VERIFY REPLAY · AI SETTIN
 6. Pending fraudulent transfers that were not frozen settle → simulated damage.
 7. Results are recorded; each agent's bounded memory (last 8 entries) is updated separately.
 
-**Victory:** Red wins with losses ≥ `15,000 + 2,500 × rounds` EUR (40,000 for 10 rounds), admin
+**Real-life layer (v4, 24.12.2026).** The fraud team sees a queue in which most payments are honest. Blocking an honest
+customer costs the bank 130, 500 or 1,500 EUR (a setting). Blue can stop chosen payments, call customers, warn them or
+ask for stolen money back. Red can also trick customers into sending money themselves. Days: ordinary, payday, night,
+scam wave, leaked login. Payment sizes follow the EBA/ECB 2025 report on payment fraud (2024 data: average fraudulent
+credit transfer 2,155 EUR, average transfer 5,370 EUR, 74% of fraud value from tricked customers). Queue length, risk
+scores and success chances are assumptions. In v4 Red wins when stolen money + harm to honest customers reaches
+`10,000 + 1,500 x rounds` EUR (25,000 for 10 rounds). Results from older rules were reset and are not comparable.
+
+Before v4: **Victory:** Red wins with losses ≥ `15,000 + 2,500 × rounds` EUR (40,000 for 10 rounds), admin
 privilege at the end, or an early critical breach (≥ 300,000 EUR). Otherwise Blue wins.
 Stopped or budget-terminated battles have no winner.
 

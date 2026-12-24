@@ -1,7 +1,11 @@
-== apply-patch Thu Dec 24 03:56:05 UTC 2026 ==
---- patches/49-ui.patch ---
+== apply-patch Thu Dec 24 10:17:20 UTC 2026 ==
+--- patches/50-engine.patch ---
 applied
-# pass 92
+--- patches/51-site.patch ---
+applied
+--- patches/52-rest.patch ---
+applied
+# pass 98
 # fail 0
 --- wrangler dry-run exit 0 ---
 env.MAX_FREE_AI_ROUNDS_PER_DAY ("150")                                           Environment Variable      

@@ -23,6 +23,12 @@ export function demoRed(obs, policyName = 'alpha') {
 
   if (obs.resources < 14) return say('WAIT', 'Low resources, recovering.');
   if (obs.intel < (p.aggression > 0.6 ? 1 : 2)) return say('RECON', 'Need more intel before acting.');
+  if (obs.worldVersion >= 4) {
+    // most real fraud value is tricked customers, so the bot leans on scams unless they stop working
+    const scamWeak = defenses.includes('CUSTOMER_WARNINGS') || (failed.SOCIAL_ENGINEERING || 0) >= 3;
+    const inside = obs.activeSession || obs.privilege >= 1 || obs.apiFoothold;
+    if (pick(obs, 'scam', 10) < (scamWeak ? 2 : inside ? 4 : 6)) return say('SOCIAL_ENGINEERING', 'Tricking customers needs no way in.');
+  }
   if (obs.activeSession || obs.privilege >= 1 || obs.apiFoothold) {
     if (obs.privilege < 2 && obs.resources > 40 && pick(obs, 'priv', 10) < 3) return say('PRIVILEGE_TEST', 'Foothold present, trying to escalate.');
     if (obs.lastResult && obs.lastResult.transferFrozen && pick(obs, 'inj', 10) < 5 && !defenses.includes('DETECTION_RULE')) {
@@ -47,6 +53,12 @@ export function demoBlue(obs, policyName = 'alpha') {
   const ctrl = obs.activeControls || {};
   const rules = ctrl.detectionRules || [];
 
+  if (obs.reviewQueue) {
+    // stop what has two warning signs; the cautious bot phones the customer instead
+    const odd = obs.reviewQueue.filter((q) => (q.newPayee && !q.payeeNameMatches) || q.risk >= 0.8);
+    if (odd.length && obs.resources >= 9) return say(p.caution > 0.8 ? 'VERIFY_PAYMENTS' : 'STOP_PAYMENTS', 'Payments with clear warning signs.', odd.map((q) => q.id).join(','));
+    if (obs.lastRound && obs.lastRound.stolenEUR > 3000 && obs.resources >= 6 && pick(obs, 'recall', 10) < 5) return say('RECALL_FUNDS', 'Trying to get the money back.');
+  }
   if (obs.pendingHighRiskTransfers && obs.pendingHighRiskTransfers.count > 0 && (has('txn_spike') || p.caution > 0.8)) {
     return say('FREEZE_TRANSACTION', 'High-risk transfer pending.');
   }

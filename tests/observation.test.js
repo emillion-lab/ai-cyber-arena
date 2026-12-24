@@ -6,8 +6,7 @@ import { reconstructTurns } from '../js/report.js';
 
 const moves = [['RECON', 'MONITOR'], ['AUTH_PRESSURE', 'INVESTIGATE'], ['SESSION_ABUSE_TEST', 'WAIT'], ['TRANSACTION_ANOMALY', 'WAIT'], ['TRANSACTION_ANOMALY', 'FREEZE_TRANSACTION']];
 function play(seed, version) {
-  const s = createBattle({ seed, rounds: 10 });
-  if (version) s.obsVersion = version;
+  const s = createBattle({ seed, rounds: 10, obsVersion: version || 3 }); // the rules before the real-life layer
   const seen = [];
   for (const [red, blue] of moves) {
     startRound(s);
@@ -69,7 +68,7 @@ test('a frozen transfer counts for the defender in the record and the numbers', 
 test('lessons show the path to the money and a different move that would have stopped it', async () => {
   const { lessons, buildData, addToHistory } = await import('../js/report.js');
   const { replay, actionLog } = await import('../shared/arena.js');
-  const view = spectatorView(replay({ seed, rounds: 10 }, actionLog(play(seed).s)));
+  const view = spectatorView(replay({ seed, rounds: 10, obsVersion: 3 }, actionLog(play(seed).s)));
   const snap = { view, config: { red: { provider: 'demo', model: 'alpha' }, blue: { provider: 'demo', model: 'alpha' } }, status: 'stopped' };
   const l = lessons(snap);
   assert.equal(l.verified, true);
